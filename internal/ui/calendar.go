@@ -1207,10 +1207,50 @@ func wrap(s string, w, maxLines int) string {
 }
 
 // wrapLines word-wraps s to a display width of w, returning one entry per
-// resulting row. Existing newlines in s are preserved as row breaks.
+// resulting row. Existing newlines in s are preserved as row breaks. Runs
+// without a break opportunity (long tokens, hashes, URLs) are hard-split
+// mid-word: wordwrap would otherwise emit them as over-wide rows, which spill
+// past the fixed-width column, wrap the terminal, and push the top row
+// off-screen.
 func wrapLines(s string, w int) []string {
 	if w < 1 {
 		w = 1
 	}
-	return strings.Split(wordwrap.String(s, w), "\n")
+	var out []string
+	for _, line := range strings.Split(wordwrap.String(s, w), "\n") {
+		out = append(out, hardSplit(line, w)...)
+	}
+	return out
+}
+
+// hardSplit breaks line into chunks of at most w display cells, splitting
+// mid-word when no break opportunity fits. Lines already within w pass
+// through untouched, so normal wrapped text (and blank lines) are unchanged.
+func hardSplit(line string, w int) []string {
+	if lipgloss.Width(line) <= w {
+		return []string{line}
+	}
+	var (
+		out  []string
+		cur  strings.Builder
+		curW int
+	)
+	flush := func() {
+		out = append(out, cur.String())
+		cur.Reset()
+		curW = 0
+	}
+	for _, r := range line {
+		rw := lipgloss.Width(string(r))
+		if rw > w {
+			rw = w // a rune wider than the column still gets its own row
+		}
+		if curW+rw > w {
+			flush()
+		}
+		cur.WriteRune(r)
+		curW += rw
+	}
+	flush()
+	return out
 }

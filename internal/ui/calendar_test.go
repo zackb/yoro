@@ -206,3 +206,50 @@ func TestWeekGrid(t *testing.T) {
 		t.Errorf("13:00 row should be empty: %q", rowFor("13:00"))
 	}
 }
+
+// TestWrapLinesBreaksLongWords pins the agenda-detail overflow fix: an
+// unbreakable run (long token, hash, URL path) must be hard-split so no row
+// exceeds the width. Over-wide rows spill past lipgloss's fixed-width box,
+// wrap the terminal, and push the top row off-screen.
+func TestWrapLinesBreaksLongWords(t *testing.T) {
+	const width = 30
+	in := strings.Repeat("ab", 60) // 120 chars, no break opportunity
+	lines := wrapLines(in, width)
+	if len(lines) < 2 {
+		t.Fatalf("expected the long word to split into rows, got %q", lines)
+	}
+	for _, l := range lines {
+		if lipgloss.Width(l) > width {
+			t.Errorf("row exceeds width %d: %q", width, l)
+		}
+	}
+	if got := strings.Join(lines, ""); got != in {
+		t.Errorf("split lost content: got %q, want %q", got, in)
+	}
+}
+
+// TestDetailBodyClipsToWidth renders an event whose location and description
+// hold unbreakable words and requires every detail row to fit the column.
+func TestDetailBodyClipsToWidth(t *testing.T) {
+	const width = 30
+	word := strings.Repeat("ab", 60)
+	now := time.Now()
+	occ := model.Occurrence{
+		CollectionID: "c1",
+		Summary:      "Test event",
+		Start:        now,
+		End:          now.Add(time.Hour),
+		Event:        &model.Event{Location: word, Description: word + " " + word},
+	}
+	p := &calendarPane{
+		theme:   DefaultTheme(),
+		rows:    []agendaRow{{day: dayStart(now), occ: occ}},
+		selRows: []int{0},
+		colByID: map[string]model.Collection{"c1": {ID: "c1", Name: "Cal"}},
+	}
+	for _, l := range strings.Split(p.detailBody(width), "\n") {
+		if lipgloss.Width(l) > width {
+			t.Errorf("detail row exceeds width %d: %q", width, l)
+		}
+	}
+}
