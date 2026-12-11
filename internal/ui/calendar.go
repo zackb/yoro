@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -45,6 +46,7 @@ type calendarPane struct {
 	colByID     map[string]model.Collection
 	enabled     map[string]bool
 	saved       map[string]bool // persisted visibility, loaded once at startup
+	fetching    map[string]bool // lazy toggle-on Reloads in flight, by collection ID
 	sidebarIdx  int
 	srcType     map[string]string // source id -> type, for provenance glyphs
 	multiSource bool
@@ -74,15 +76,16 @@ func newCalendarPane(theme Theme, keys KeyMap, st store.Store) *calendarPane {
 	ti.Prompt = IconSearch + " "
 	ti.Placeholder = "search events"
 	return &calendarPane{
-		theme:   theme,
-		keys:    keys,
-		store:   st,
-		enabled: map[string]bool{},
-		saved:   loadShown(),
-		anchor:  startOfMonth(now),
-		window:  model.DateRange{From: dayStart(now).AddDate(0, 0, -7), To: dayStart(now).AddDate(0, 0, 56)},
-		focus:   focusMiddle,
-		search:  ti,
+		theme:    theme,
+		keys:     keys,
+		store:    st,
+		enabled:  map[string]bool{},
+		saved:    loadShown(),
+		fetching: map[string]bool{},
+		anchor:   startOfMonth(now),
+		window:   model.DateRange{From: dayStart(now).AddDate(0, 0, -7), To: dayStart(now).AddDate(0, 0, 56)},
+		focus:    focusMiddle,
+		search:   ti,
 	}
 }
 
@@ -204,6 +207,10 @@ func occContains(o model.Occurrence, q string) bool {
 }
 
 func (p *calendarPane) Update(msg tea.Msg) (tea.Cmd, bool) {
+	if done, ok := msg.(fetchDoneMsg); ok {
+		p.finishFetch(done)
+		return nil, true
+	}
 	if p.searching {
 		return p.updateSearch(msg)
 	}
@@ -263,7 +270,9 @@ func (p *calendarPane) Update(msg tea.Msg) (tea.Cmd, bool) {
 	case key.Matches(km, p.keys.PrevMonth):
 		p.shiftMonth(-1)
 	case key.Matches(km, p.keys.Toggle):
-		p.toggleCollection()
+		cmd := p.toggleCollection()
+		p.syncAnchor()
+		return cmd, true
 	case key.Matches(km, p.keys.Tasks):
 		p.showTasks = !p.showTasks
 		p.rebuild()
@@ -487,13 +496,82 @@ func (p *calendarPane) moveUp(n int) {
 
 func (p *calendarPane) cursorTo(i int) { p.curIdx = clamp(i, 0, max0(len(p.selRows)-1)) }
 
-func (p *calendarPane) toggleCollection() {
+// toggleCollection flips the sidebar-highlighted calendar, returning a fetch
+// command when enabling a collection whose items were skipped at load. The
+// checkbox flips immediately (optimistic); the fetch lands async and rebuilds.
+func (p *calendarPane) toggleCollection() tea.Cmd {
 	if p.focus != focusLeft || p.sidebarIdx >= len(p.cals) {
+		return nil
+	}
+	cal := p.cals[p.sidebarIdx]
+	p.enabled[cal.ID] = !p.enabled[cal.ID]
+	p.rebuild()
+	if !p.enabled[cal.ID] || p.store.Loaded(cal.ID) {
+		return nil
+	}
+	if p.fetching == nil {
+		p.fetching = map[string]bool{}
+	}
+	if p.fetching[cal.ID] {
+		return nil
+	}
+	p.fetching[cal.ID] = true
+	p.status = "loading " + cal.Name + "…"
+	return p.fetchCmd(cal.ID)
+}
+
+// fetchCmd reloads one collection off the UI thread (the DAV round-trip can
+// take a moment) and reports completion via fetchDoneMsg.
+func (p *calendarPane) fetchCmd(colID string) tea.Cmd {
+	st := p.store
+	return func() tea.Msg {
+		err := st.Reload(context.Background(), colID)
+		return fetchDoneMsg{colID: colID, err: err}
+	}
+}
+
+// fetchDoneMsg reports the result of a lazy toggle-on fetch.
+type fetchDoneMsg struct {
+	colID string
+	err   error
+}
+
+// finishFetch records a lazy fetch: rebuild so the new items appear (unless
+// toggled back off meanwhile), and report the outcome in the status line.
+func (p *calendarPane) finishFetch(done fetchDoneMsg) {
+	delete(p.fetching, done.colID)
+	if done.err != nil {
+		p.status = "load failed: " + done.err.Error()
 		return
 	}
-	id := p.cals[p.sidebarIdx].ID
-	p.enabled[id] = !p.enabled[id]
 	p.rebuild()
+	p.syncAnchor()
+	if !p.enabled[done.colID] {
+		p.status = ""
+		return
+	}
+	name := done.colID
+	if col, ok := p.colByID[done.colID]; ok {
+		name = col.Name
+	}
+	p.status = "loaded " + name
+}
+
+// hiddenSet merges the in-session toggles with the persisted states for IDs
+// the session hasn't seen yet: the set Load must skip fetching.
+func (p *calendarPane) hiddenSet() map[string]bool {
+	out := map[string]bool{}
+	for id, enabled := range p.enabled {
+		if !enabled {
+			out[id] = true
+		}
+	}
+	for id, enabled := range p.saved {
+		if _, ok := p.enabled[id]; !ok && !enabled {
+			out[id] = true
+		}
+	}
+	return out
 }
 
 // jumpToday moves the cursor to the first occurrence on/after today.

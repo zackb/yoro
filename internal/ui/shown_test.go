@@ -16,7 +16,8 @@ import (
 // fakeStore is a minimal store.Store with canned calendars for the visibility
 // persistence tests.
 type fakeStore struct {
-	cals []model.Collection
+	cals    []model.Collection
+	skipped map[string]bool
 }
 
 var _ store.Store = fakeStore{}
@@ -56,6 +57,25 @@ func (s fakeStore) DeleteEvent(context.Context, string, string) error {
 func (s fakeStore) DeleteContact(context.Context, string, string) error {
 	return nil
 }
+func (s fakeStore) SetHidden(hidden map[string]bool) {
+	s.skipped = map[string]bool{}
+	for id, hide := range hidden {
+		if hide {
+			s.skipped[id] = true
+		}
+	}
+}
+func (s fakeStore) Loaded(colID string) bool { return !s.skipped[colID] }
+
+// hiddenStore records the hidden set App.load passes to the store.
+type hiddenStore struct {
+	fakeStore
+	got map[string]bool
+}
+
+var _ store.Store = &hiddenStore{}
+
+func (s *hiddenStore) SetHidden(hidden map[string]bool) { s.got = hidden }
 
 // testCals returns two calendars with realistic source-namespaced IDs.
 func testCals() []model.Collection {
@@ -164,6 +184,36 @@ func TestShownDefaultsAndCorrupt(t *testing.T) {
 		if !pane.enabled[c.ID] {
 			t.Errorf("%s should default to shown with corrupt file", c.ID)
 		}
+	}
+}
+
+// TestHiddenSet merges in-session toggles (winning) with persisted states for
+// IDs the session hasn't seen yet.
+func TestHiddenSet(t *testing.T) {
+	pane := &calendarPane{
+		enabled: map[string]bool{"a": true, "b": false},
+		saved:   map[string]bool{"b": true, "c": false, "d": true},
+	}
+	got, want := pane.hiddenSet(), map[string]bool{"b": true, "c": true}
+	if len(got) != len(want) || !got["b"] || !got["c"] {
+		t.Errorf("hiddenSet = %v, want %v", got, want)
+	}
+}
+
+// TestLoadAppliesHiddenSet confirms App.load hands the merged hidden set to
+// the store before loading, so the first load already skips unchecked DAV
+// calendars.
+func TestLoadAppliesHiddenSet(t *testing.T) {
+	withShownPath(t)
+	cals := testCals()
+	if err := saveShown(map[string]bool{cals[1].ID: false}); err != nil {
+		t.Fatal(err)
+	}
+	st := &hiddenStore{fakeStore: fakeStore{cals: cals}}
+	app := New(st)
+	app.load()
+	if len(st.got) != 1 || !st.got[cals[1].ID] {
+		t.Errorf("hidden passed to Load = %v", st.got)
 	}
 }
 

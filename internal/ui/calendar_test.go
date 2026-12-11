@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,83 @@ func TestWrapLinesPreservesBreaksAndWraps(t *testing.T) {
 		if strings.Contains(l, "…") {
 			t.Errorf("row was truncated with an ellipsis instead of wrapped: %q", l)
 		}
+	}
+}
+
+// TestToggleFetchesSkippedCalendar pins lazy toggle-on: enabling a collection
+// skipped at load flips the checkbox immediately, fetches async, and rebuilds
+// when the fetch lands.
+func TestToggleFetchesSkippedCalendar(t *testing.T) {
+	withShownPath(t)
+	cals := testCals()
+	if err := saveShown(map[string]bool{cals[1].ID: false}); err != nil {
+		t.Fatal(err)
+	}
+	pane := newCalendarPane(DefaultTheme(), DefaultKeyMap(),
+		fakeStore{cals: cals, skipped: map[string]bool{cals[1].ID: true}})
+	pane.refresh()
+	if pane.enabled[cals[1].ID] {
+		t.Fatal("expected Personal unchecked from saved state")
+	}
+
+	pane.focus = focusLeft
+	pane.sidebarIdx = 1
+	cmd := pane.toggleCollection()
+	if !pane.enabled[cals[1].ID] {
+		t.Fatal("checkbox should flip optimistically")
+	}
+	if cmd == nil {
+		t.Fatal("expected a fetch command for a skipped calendar")
+	}
+	if !pane.fetching[cals[1].ID] {
+		t.Error("fetch not marked in flight")
+	}
+	// A second toggle cycle while in flight must not start another fetch.
+	pane.toggleCollection()                         // off
+	if cmd := pane.toggleCollection(); cmd != nil { // on again
+		t.Error("duplicate fetch started while one is in flight")
+	}
+
+	res := cmd()
+	msg, ok := res.(fetchDoneMsg)
+	if !ok {
+		t.Fatalf("cmd returned %T, want fetchDoneMsg", res)
+	}
+	if msg.err != nil {
+		t.Fatalf("fetch failed: %v", msg.err)
+	}
+	if _, handled := pane.Update(msg); !handled {
+		t.Fatal("fetchDoneMsg not handled")
+	}
+	if pane.fetching[cals[1].ID] {
+		t.Error("fetch still marked in flight")
+	}
+
+	if _, handled := pane.Update(fetchDoneMsg{colID: cals[1].ID, err: errors.New("boom")}); !handled {
+		t.Fatal("error fetchDoneMsg not handled")
+	}
+	if !strings.Contains(pane.status, "boom") {
+		t.Errorf("status should report the error, got %q", pane.status)
+	}
+}
+
+// TestToggleLoadedNeedsNoFetch confirms toggling a loaded collection (or off)
+// issues no fetch command.
+func TestToggleLoadedNeedsNoFetch(t *testing.T) {
+	withShownPath(t)
+	cals := testCals()
+	pane := newCalendarPane(DefaultTheme(), DefaultKeyMap(), fakeStore{cals: cals})
+	pane.refresh()
+	pane.focus = focusLeft
+
+	if cmd := pane.toggleCollection(); cmd != nil {
+		t.Error("toggling off should not fetch")
+	}
+	if cmd := pane.toggleCollection(); cmd != nil {
+		t.Error("toggling on a loaded calendar should not fetch")
+	}
+	if len(pane.fetching) != 0 {
+		t.Errorf("nothing should be in flight: %v", pane.fetching)
 	}
 }
 

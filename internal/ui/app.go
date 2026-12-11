@@ -109,6 +109,9 @@ func (a App) Init() tea.Cmd {
 }
 
 func (a App) load() tea.Msg {
+	// Skip fetching hidden calendars (persisted states, then in-session
+	// toggles), so unchecked calendars cost no startup time.
+	a.store.SetHidden(a.cal.hiddenSet())
 	err := a.store.Load(context.Background())
 	return storeLoadedMsg{err: err, warnings: a.store.Warnings()}
 }
@@ -177,6 +180,10 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.busy = false
 		a.setAsyncResult(msg.domain, msg.err, "save failed", verbed(msg.editing, msg.domain.noun()))
 		return a, nil
+
+	case fetchDoneMsg:
+		cmd, _ := a.cal.Update(msg)
+		return a, cmd
 
 	case tea.KeyMsg:
 		return a.handleKey(msg)
