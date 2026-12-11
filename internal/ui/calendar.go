@@ -44,6 +44,7 @@ type calendarPane struct {
 	cals        []model.Collection
 	colByID     map[string]model.Collection
 	enabled     map[string]bool
+	saved       map[string]bool // persisted visibility, loaded once at startup
 	sidebarIdx  int
 	srcType     map[string]string // source id -> type, for provenance glyphs
 	multiSource bool
@@ -77,6 +78,7 @@ func newCalendarPane(theme Theme, keys KeyMap, st store.Store) *calendarPane {
 		keys:    keys,
 		store:   st,
 		enabled: map[string]bool{},
+		saved:   loadShown(),
 		anchor:  startOfMonth(now),
 		window:  model.DateRange{From: dayStart(now).AddDate(0, 0, -7), To: dayStart(now).AddDate(0, 0, 56)},
 		focus:   focusMiddle,
@@ -96,11 +98,23 @@ func (p *calendarPane) refresh() {
 	for _, c := range p.cals {
 		p.colByID[c.ID] = c
 		if _, ok := p.enabled[c.ID]; !ok {
-			p.enabled[c.ID] = true
+			// Unknown collections default to the persisted state (or shown
+			// when never seen); known ones keep their in-session toggle, so
+			// reloads never clobber it.
+			p.enabled[c.ID] = p.defaultEnabled(c.ID)
 		}
 	}
 	p.rebuild()
 	p.jumpToday()
+}
+
+// defaultEnabled resolves a never-before-seen collection to its persisted
+// visibility, defaulting to shown.
+func (p *calendarPane) defaultEnabled(id string) bool {
+	if v, ok := p.saved[id]; ok {
+		return v
+	}
+	return true
 }
 
 func (p *calendarPane) setSize(w, h int) { p.width, p.height = w, h }

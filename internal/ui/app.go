@@ -216,6 +216,12 @@ func (a App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	switch {
 	case key.Matches(msg, a.keys.Quit):
+		// Remember checkbox state for the next run. Best-effort: quitting
+		// must never fail over this. Skipped before the first load so an
+		// early quit can't wipe the file with an empty map.
+		if len(a.cal.cals) > 0 {
+			_ = saveShown(a.cal.enabled)
+		}
 		return a, tea.Quit
 	case key.Matches(msg, a.keys.Help):
 		a.showHelp = true
