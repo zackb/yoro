@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/zackb/yoro/internal/model"
 )
@@ -373,12 +374,160 @@ func indexOfGroup(f *createForm, group string) int {
 	return 0
 }
 
-// setText sets the value of a plain text field by key.
+// setText sets the value of a plain text field by key. On the multi-line
+// description it distributes val across the stacked inputs by line.
 func setText(f *createForm, key, val string) {
 	for i := range f.fields {
-		if f.fields[i].kind == kindText && f.fields[i].key == key {
-			f.fields[i].input.SetValue(val)
+		fld := &f.fields[i]
+		if fld.key != key {
+			continue
+		}
+		switch fld.kind {
+		case kindText:
+			fld.input.SetValue(val)
+			return
+		case kindMulti:
+			parts := strings.Split(val, "\n")
+			for s := range fld.sub {
+				v := ""
+				if s < len(parts) {
+					v = parts[s]
+				}
+				fld.sub[s].SetValue(v)
+			}
 			return
 		}
+	}
+}
+
+// TestFormWidthIs80Percent pins the modal sizing: 80% of the terminal width,
+// floored so narrow terminals keep the label/input columns usable. Inputs
+// stretch to fill the inner width.
+func TestFormWidthIs80Percent(t *testing.T) {
+	f := newEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", time.Time{})
+	if got := modalWidthOf(t, f.view(100, 40)); got != 80 {
+		t.Errorf("modal width at term 100 = %d, want 80", got)
+	}
+	if got := modalWidthOf(t, f.view(60, 40)); got != minFormWidth {
+		t.Errorf("modal width at term 60 = %d, want floor %d", got, minFormWidth)
+	}
+	f.view(100, 40)
+	if want := 80 - 2 - (2 + labelW + 1) - inputSlop; f.fields[0].input.Width != want {
+		t.Errorf("input width = %d, want %d", f.fields[0].input.Width, want)
+	}
+}
+
+// modalWidthOf measures the rendered modal's outer width from its top border.
+func modalWidthOf(t *testing.T, view string) int {
+	t.Helper()
+	for _, l := range strings.Split(stripANSI(view), "\n") {
+		if i := strings.Index(l, "╭"); i >= 0 {
+			if j := strings.Index(l, "╮"); j > i {
+				return lipgloss.Width(l[i : j+len("╮")])
+			}
+		}
+	}
+	t.Fatal("no modal border found in view")
+	return 0
+}
+
+// TestEventDescriptionIsBottomMultiline pins the description placement (last
+// row) and shape (stacked inputs, one focus stop each, joined with newlines).
+func TestEventDescriptionIsBottomMultiline(t *testing.T) {
+	f := newEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", time.Time{})
+	last := f.fields[len(f.fields)-1]
+	if last.key != "description" || last.kind != kindMulti {
+		t.Fatalf("last field = %q/%v, want description/kindMulti", last.key, last.kind)
+	}
+	if len(last.sub) != descRows {
+		t.Fatalf("description rows = %d, want %d", len(last.sub), descRows)
+	}
+	stops := 0
+	for _, r := range f.refs() {
+		if f.fields[r.fi].key == "description" {
+			stops++
+		}
+	}
+	if stops != descRows {
+		t.Errorf("description focus stops = %d, want %d", stops, descRows)
+	}
+	setText(f, "summary", "Standup")
+	setText(f, "description", "line one\nline two")
+	ev, err := f.buildEvent()
+	if err != nil {
+		t.Fatalf("buildEvent: %v", err)
+	}
+	if ev.Description != "line one\nline two" {
+		t.Errorf("description = %q", ev.Description)
+	}
+}
+
+// TestPrefilledInputsShowHead pins the edit-modal readability fix: pre-filled
+// values open with the cursor at the start and a scroll window refreshed for
+// the rendered width, so the head is visible across the full input — not a
+// stale narrow slice (nor the scrolled tail).
+func TestPrefilledInputsShowHead(t *testing.T) {
+	// MARK sits past the stale 27-char slice a width-26 window shows; only a
+	// refreshed full-width window reveals it.
+	head := "HEAD-" + strings.Repeat("x", 45) + "-MARK-" + strings.Repeat("y", 100)
+	now := time.Now()
+	orig := model.Event{Summary: head, Start: now, End: now.Add(time.Hour),
+		Location: head, Description: head}
+	f := newEditEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", orig)
+	if got := f.fields[0].input.Position(); got != 0 {
+		t.Errorf("summary cursor = %d, want 0", got)
+	}
+	for i := range f.fields {
+		if f.fields[i].key == "description" && f.fields[i].sub[0].Position() != 0 {
+			t.Errorf("description cursor = %d, want 0", f.fields[i].sub[0].Position())
+		}
+	}
+	out := stripANSI(f.view(100, 40))
+	if !strings.Contains(out, "HEAD-xxxx") {
+		t.Error("rendered form does not show the head of pre-filled values")
+	}
+	if !strings.Contains(out, "-MARK-") {
+		t.Error("stale scroll window: content past the initial narrow slice is not shown")
+	}
+}
+
+// TestFormBodyLinesFitInnerWidth guards the no-wrap invariant: every rendered
+// body row must fit the modal's inner width, or lipgloss word-wraps it onto a
+// fragment row and the modal grows a row (pushing the top off-screen).
+func TestFormBodyLinesFitInnerWidth(t *testing.T) {
+	long := strings.Repeat("z", 200)
+	now := time.Now()
+	forms := []*createForm{
+		newEditEventForm(DefaultTheme(), model.Collection{Name: "C"}, "",
+			model.Event{Summary: long, Start: now, End: now.Add(time.Hour),
+				Location: long, URL: long, Description: long}),
+		newEditContactForm(DefaultTheme(), model.Collection{Name: "B"}, "",
+			model.Contact{Name: model.StructuredName{Given: long},
+				Emails: []model.TypedValue{{Value: long}}, Note: long}),
+	}
+	for _, f := range forms {
+		f.view(100, 40) // sizes inputs
+		lines, _ := f.bodyLines()
+		for _, l := range lines {
+			if w := lipgloss.Width(l); w > 78 {
+				t.Errorf("body row exceeds inner width 78: width %d: %.40q…", w, l)
+			}
+		}
+	}
+}
+
+// TestEditDescriptionKeepsLongValues confirms a loaded description with more
+// lines than inputs grows instead of dropping content.
+func TestEditDescriptionKeepsLongValues(t *testing.T) {
+	start := time.Now()
+	orig := model.Event{Summary: "S", Start: start, End: start.Add(time.Hour),
+		Description: "l1\nl2\nl3\nl4\nl5\nl6\nl7"}
+	f := newEditEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", orig)
+	ev, err := f.buildEvent()
+	if err != nil {
+		t.Fatalf("buildEvent: %v", err)
+	}
+	if ev.Description != orig.Description {
+		t.Errorf("description = %q, want %q", ev.Description, orig.Description)
 	}
 }
