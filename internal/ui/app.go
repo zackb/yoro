@@ -531,7 +531,7 @@ func (a App) statusBar() string {
 		if n > 1 {
 			noun = "sources"
 		}
-		left += "  " + warn.Render(fmt.Sprintf("⚠ %d %s unavailable", n, noun))
+		left += "  " + warn.Render(fmt.Sprintf("%s %d %s unavailable", IconWarn, n, noun))
 	}
 	gap := a.width - lipgloss.Width(left) - lipgloss.Width(hints)
 	if gap < 1 {

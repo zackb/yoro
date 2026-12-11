@@ -2,37 +2,124 @@ package ui
 
 import "github.com/charmbracelet/lipgloss"
 
-// Icons are nerd-font glyphs used throughout the UI. They degrade to mojibake
-// on terminals without a nerd font, but layout is unaffected.
+// The nerd icon set: nerd-font glyphs used throughout the UI by default. They
+// degrade to mojibake on terminals without a nerd font; call UsePlainIcons to
+// switch to the ASCII set below instead.
 //
 // These are written as \U escapes (not literal glyphs) on purpose: the
 // codepoints live in the Private Use Area, and pasted literals get silently
 // stripped by some editors and tooling, leaving empty strings. Escapes are
 // plain ASCII and survive. Codepoints from the Nerd Fonts glyph map.
 const (
-	IconCalendar = "\U000F00ED" // nf-md-calendar
-	IconContacts = "\U000F0006" // nf-md-account_box
-	IconEvent    = "\U000F00EE" // nf-md-calendar_blank
-	IconAllDay   = "\U000F05A8" // nf-md-white_balance_sunny
-	IconTask     = "\U000F0135" // nf-md-checkbox_marked_outline
-	IconClock    = "\U000F0150" // nf-md-clock_outline
-	IconLocation = "\U000F034E" // nf-md-map_marker
-	IconPerson   = "\U000F0004" // nf-md-account
-	IconEmail    = "\U000F01EE" // nf-md-email
-	IconPhone    = "\U000F03F2" // nf-md-phone
-	IconCake     = "\U000F00EB" // nf-md-cake_variant
-	IconOrg      = "\U000F0991" // nf-md-office_building
-	IconNote     = "\U000F039E" // nf-md-note_text
-	IconLink     = "\U000F0339" // nf-md-link_variant
-	IconHeart    = "\U000F02D1" // nf-md-heart
-	IconDot      = "●"
-	IconCheckOn  = "\U000F0132" // nf-md-checkbox_marked
-	IconCheckOff = "\U000F0131" // nf-md-checkbox_blank_outline
-	IconSearch   = "\U000F0349" // nf-md-magnify
-	IconRepeat   = "\U000F0456" // nf-md-repeat
-	IconCloud    = "\U000F0163" // nf-md-cloud_outline — a remote (DAV) source
-	IconDisk     = "\U000F024B" // nf-md-folder — a local (vdir) source
+	nerdCalendar = "\U000F00ED" // nf-md-calendar
+	nerdContacts = "\U000F0006" // nf-md-account_box
+	nerdEvent    = "\U000F00EE" // nf-md-calendar_blank
+	nerdAllDay   = "\U000F05A8" // nf-md-white_balance_sunny
+	nerdTask     = "\U000F0135" // nf-md-checkbox_marked_outline
+	nerdClock    = "\U000F0150" // nf-md-clock_outline
+	nerdLocation = "\U000F034E" // nf-md-map_marker
+	nerdPerson   = "\U000F0004" // nf-md-account
+	nerdEmail    = "\U000F01EE" // nf-md-email
+	nerdPhone    = "\U000F03F2" // nf-md-phone
+	nerdCake     = "\U000F00EB" // nf-md-cake_variant
+	nerdOrg      = "\U000F0991" // nf-md-office_building
+	nerdNote     = "\U000F039E" // nf-md-note_text
+	nerdLink     = "\U000F0339" // nf-md-link_variant
+	nerdHeart    = "\U000F02D1" // nf-md-heart
+	nerdCheckOn  = "\U000F0132" // nf-md-checkbox_marked
+	nerdCheckOff = "\U000F0131" // nf-md-checkbox_blank_outline
+	nerdSearch   = "\U000F0349" // nf-md-magnify
+	nerdRepeat   = "\U000F0456" // nf-md-repeat
+	nerdCloud    = "\U000F0163" // nf-md-cloud_outline — a remote (DAV) source
+	nerdDisk     = "\U000F024B" // nf-md-folder — a local (vdir) source
+	nerdWarn     = "⚠"          // U+26A0 — wide on some terminals, hence switchable
 )
+
+// Icons is the active icon set. Variables (not constants) so the UI can switch
+// between the nerd set above and the plain ASCII set in UsePlainIcons. All call
+// sites size text dynamically (Truncate/PadRight), so the wider plain
+// checkboxes don't disturb layout.
+var (
+	IconCalendar = nerdCalendar
+	IconContacts = nerdContacts
+	IconEvent    = nerdEvent
+	IconAllDay   = nerdAllDay
+	IconTask     = nerdTask
+	IconClock    = nerdClock
+	IconLocation = nerdLocation
+	IconPerson   = nerdPerson
+	IconEmail    = nerdEmail
+	IconPhone    = nerdPhone
+	IconCake     = nerdCake
+	IconOrg      = nerdOrg
+	IconNote     = nerdNote
+	IconLink     = nerdLink
+	IconHeart    = nerdHeart
+	IconDot      = "●" // standard glyph, kept in both sets
+	IconCheckOn  = nerdCheckOn
+	IconCheckOff = nerdCheckOff
+	IconSearch   = nerdSearch
+	IconRepeat   = nerdRepeat
+	IconCloud    = nerdCloud
+	IconDisk     = nerdDisk
+	IconWarn     = nerdWarn
+)
+
+// UsePlainIcons switches the icon set to ASCII fallbacks for terminals without
+// a nerd font. Single characters where possible; each reads in context (the
+// trailing count/label next to it disambiguates).
+func UsePlainIcons() {
+	IconCalendar = "C"
+	IconContacts = "A"
+	IconEvent = "*"
+	IconAllDay = "o"
+	IconTask = "x"
+	IconClock = "@"
+	IconLocation = ">"
+	IconPerson = "o"
+	IconEmail = "@"
+	IconPhone = "#"
+	IconCake = "*"
+	IconOrg = "&"
+	IconNote = "="
+	IconLink = "~"
+	IconHeart = "v"
+	IconDot = "●"
+	IconCheckOn = "[x]"
+	IconCheckOff = "[ ]"
+	IconSearch = "/"
+	IconRepeat = "R"
+	IconCloud = "R"
+	IconDisk = "D"
+	IconWarn = "!"
+}
+
+// UseNerdIcons restores the default Nerd Fonts icon set.
+func UseNerdIcons() {
+	IconCalendar = nerdCalendar
+	IconContacts = nerdContacts
+	IconEvent = nerdEvent
+	IconAllDay = nerdAllDay
+	IconTask = nerdTask
+	IconClock = nerdClock
+	IconLocation = nerdLocation
+	IconPerson = nerdPerson
+	IconEmail = nerdEmail
+	IconPhone = nerdPhone
+	IconCake = nerdCake
+	IconOrg = nerdOrg
+	IconNote = nerdNote
+	IconLink = nerdLink
+	IconHeart = nerdHeart
+	IconDot = "●"
+	IconCheckOn = nerdCheckOn
+	IconCheckOff = nerdCheckOff
+	IconSearch = nerdSearch
+	IconRepeat = nerdRepeat
+	IconCloud = nerdCloud
+	IconDisk = nerdDisk
+	IconWarn = nerdWarn
+}
 
 // sourceGlyph returns the provenance glyph for a source type.
 func sourceGlyph(sourceType string) string {

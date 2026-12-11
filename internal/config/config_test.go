@@ -141,6 +141,47 @@ func TestExpandPath(t *testing.T) {
 	}
 }
 
+// TestLoadPlainIcons parses the top-level plain_icons key (default false),
+// including when the file has no sources and falls back to Default.
+func TestLoadPlainIcons(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_DATA_HOME", "/data")
+	writeConfig(t, dir, "plain_icons = true\n")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.PlainIcons {
+		t.Error("plain_icons = true not parsed")
+	}
+	if len(cfg.Sources) != 1 {
+		t.Fatalf("want Default sources fallback, got %d", len(cfg.Sources))
+	}
+
+	writeConfig(t, dir, "[[sources]]\ncalendars = \"/c\"\ncontacts = \"/d\"\n")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PlainIcons {
+		t.Error("plain_icons should default to false")
+	}
+}
+
+func TestEnvPlainIcons(t *testing.T) {
+	cases := map[string]bool{
+		"": false, "0": false, "no": false, "bogus": false,
+		"1": true, "true": true, "TRUE": true, "yes": true, "on": true, " On ": true,
+	}
+	for in, want := range cases {
+		t.Setenv("YORO_PLAIN_ICONS", in)
+		if got := EnvPlainIcons(); got != want {
+			t.Errorf("EnvPlainIcons(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
 func writeConfig(t *testing.T, configHome, body string) {
 	t.Helper()
 	dir := filepath.Join(configHome, "yoro")

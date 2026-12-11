@@ -38,6 +38,11 @@ Override the default local source's calendars directory (default
 Override the default local source's contacts directory (default
 \fI~/.local/share/contacts\fR).
 .TP
+.B \-\-plain\-icons
+Use plain ASCII icons instead of nerd-font glyphs, for terminals without a
+nerd font. Also enabled by the \fBplain_icons\fR config key or
+\fBYORO_PLAIN_ICONS=1\fR.
+.TP
 .B \-\-version
 Print the version and exit.
 .SH KEYBINDINGS
@@ -144,7 +149,8 @@ CalDAV/CardDAV account \(em create
 source. A \fBlocal\fR source takes \fBcalendars\fR and \fBcontacts\fR paths; a
 \fBdav\fR source takes \fBurl\fR, \fBusername\fR, and either \fBpassword\fR or
 \fBpassword_command\fR (run via the shell to print the secret). Source names must
-be unique. See \fIdocs/vdirsyncer.md\fR for the local-mirror workflow.
+be unique. A top-level \fBplain_icons\fR key selects ASCII icons for terminals
+without a nerd font. See \fIdocs/vdirsyncer.md\fR for the local-mirror workflow.
 .PP
 Calendars from every source overlay in the agenda; contacts are browsed one
 source at a time. Google, iCloud, and Fastmail require a provider-issued
@@ -207,6 +213,10 @@ Used to locate the default data directories when set.
 .TP
 .B XDG_CONFIG_HOME
 Used to locate the configuration file when set.
+.TP
+.B YORO_PLAIN_ICONS
+Set to 1 (also true, yes, on) to use plain ASCII icons instead of nerd-font
+glyphs.
 .SH SEE ALSO
 .BR yazi (1),
 .BR khal (1),
