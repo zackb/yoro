@@ -105,15 +105,19 @@ func New(st store.Store) App {
 }
 
 func (a App) Init() tea.Cmd {
-	return tea.Batch(a.spin.Tick, a.load)
+	return tea.Batch(a.spin.Tick, a.loadCmd())
 }
 
-func (a App) load() tea.Msg {
-	// Skip fetching hidden calendars (persisted states, then in-session
-	// toggles), so unchecked calendars cost no startup time.
-	a.store.SetHidden(a.cal.hiddenSet())
-	err := a.store.Load(context.Background())
-	return storeLoadedMsg{err: err, warnings: a.store.Warnings()}
+// loadCmd returns a command that loads every source, skipping hidden calendars
+// so they cost no startup time. The hidden set is built here, on the UI thread,
+// because the returned command runs concurrently with it.
+func (a App) loadCmd() tea.Cmd {
+	st := a.store
+	st.SetHidden(a.cal.hiddenSet())
+	return func() tea.Msg {
+		err := st.Load(context.Background())
+		return storeLoadedMsg{err: err, warnings: st.Warnings()}
+	}
 }
 
 func (a App) activePane() pane { return a.paneFor(a.mode) }
@@ -192,6 +196,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// Only quit works while loading: the panes are hidden behind the splash, and
+	// a calendar enabled mid-load would stay empty.
+	if a.loading && !key.Matches(msg, a.keys.Quit) {
+		return a, nil
+	}
+
 	// The create overlay is modal: it captures all keys until submit/cancel.
 	if a.create != nil {
 		return a.handleCreate(msg)
@@ -227,7 +237,7 @@ func (a App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// must never fail over this. Skipped before the first load so an
 		// early quit can't wipe the file with an empty map.
 		if len(a.cal.cals) > 0 {
-			_ = saveShown(a.cal.enabled)
+			_ = saveShown(a.cal.visibility())
 		}
 		return a, tea.Quit
 	case key.Matches(msg, a.keys.Help):
@@ -244,7 +254,7 @@ func (a App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case key.Matches(msg, a.keys.Reload):
 		a.loading = true
-		return a, tea.Batch(a.spin.Tick, a.load)
+		return a, tea.Batch(a.spin.Tick, a.loadCmd())
 	case key.Matches(msg, a.keys.Create):
 		a.openCreate()
 		return a, nil

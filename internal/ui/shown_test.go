@@ -67,7 +67,7 @@ func (s fakeStore) SetHidden(hidden map[string]bool) {
 }
 func (s fakeStore) Loaded(colID string) bool { return !s.skipped[colID] }
 
-// hiddenStore records the hidden set App.load passes to the store.
+// hiddenStore records the hidden set App.loadCmd passes to the store.
 type hiddenStore struct {
 	fakeStore
 	got map[string]bool
@@ -200,7 +200,7 @@ func TestHiddenSet(t *testing.T) {
 	}
 }
 
-// TestLoadAppliesHiddenSet confirms App.load hands the merged hidden set to
+// TestLoadAppliesHiddenSet confirms App.loadCmd hands the merged hidden set to
 // the store before loading, so the first load already skips unchecked DAV
 // calendars.
 func TestLoadAppliesHiddenSet(t *testing.T) {
@@ -211,7 +211,7 @@ func TestLoadAppliesHiddenSet(t *testing.T) {
 	}
 	st := &hiddenStore{fakeStore: fakeStore{cals: cals}}
 	app := New(st)
-	app.load()
+	app.loadCmd()
 	if len(st.got) != 1 || !st.got[cals[1].ID] {
 		t.Errorf("hidden passed to Load = %v", st.got)
 	}
@@ -241,5 +241,53 @@ func TestQuitPersistsVisibility(t *testing.T) {
 	}
 	if got := readShown(t, path); len(got) != 2 || got[cals[0].ID] || !got[cals[1].ID] {
 		t.Fatalf("file content = %v", got)
+	}
+}
+
+// TestQuitKeepsUnseenVisibility confirms quitting preserves the saved state of
+// calendars whose source didn't load this session.
+func TestQuitKeepsUnseenVisibility(t *testing.T) {
+	path := withShownPath(t)
+	cals := testCals()
+	if err := saveShown(map[string]bool{"offline": false, cals[0].ID: false}); err != nil {
+		t.Fatal(err)
+	}
+	app := New(fakeStore{cals: cals})
+	app.cal.refresh()
+	app.cal.focus = focusLeft
+	app.cal.toggleCollection() // re-check Work (sidebarIdx 0)
+	app.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+
+	got := readShown(t, path)
+	if shown, ok := got["offline"]; !ok || shown {
+		t.Errorf("unseen calendar lost its hidden state: %v", got)
+	}
+	if !got[cals[0].ID] {
+		t.Errorf("session toggle should win over the saved state: %v", got)
+	}
+}
+
+// TestKeysIgnoredWhileLoading confirms a calendar can't be toggled during a
+// load, while quit still works.
+func TestKeysIgnoredWhileLoading(t *testing.T) {
+	withShownPath(t)
+	cals := testCals()
+	app := New(fakeStore{cals: cals})
+	app.cal.refresh()
+	app.cal.focus = focusLeft
+	space := tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
+
+	app.handleKey(space)
+	if !app.cal.enabled[cals[0].ID] {
+		t.Error("toggle should be ignored while loading")
+	}
+	if _, cmd := app.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); cmd == nil {
+		t.Error("quit should work while loading")
+	}
+
+	app.loading = false
+	app.handleKey(space)
+	if app.cal.enabled[cals[0].ID] {
+		t.Error("toggle should work once loaded")
 	}
 }

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -557,17 +558,20 @@ func (p *calendarPane) finishFetch(done fetchDoneMsg) {
 	p.status = "loaded " + name
 }
 
-// hiddenSet merges the in-session toggles with the persisted states for IDs
-// the session hasn't seen yet: the set Load must skip fetching.
+// visibility overlays the in-session toggles on the persisted states. Calendars
+// the session hasn't seen (e.g. an unreachable source) keep their saved state.
+func (p *calendarPane) visibility() map[string]bool {
+	out := map[string]bool{}
+	maps.Copy(out, p.saved)
+	maps.Copy(out, p.enabled)
+	return out
+}
+
+// hiddenSet returns the calendars Load must skip fetching.
 func (p *calendarPane) hiddenSet() map[string]bool {
 	out := map[string]bool{}
-	for id, enabled := range p.enabled {
+	for id, enabled := range p.visibility() {
 		if !enabled {
-			out[id] = true
-		}
-	}
-	for id, enabled := range p.saved {
-		if _, ok := p.enabled[id]; !ok && !enabled {
 			out[id] = true
 		}
 	}
