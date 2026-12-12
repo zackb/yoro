@@ -278,7 +278,7 @@ func (d *DAV) PutEvent(ctx context.Context, colID string, e model.Event) error {
 		return fmt.Errorf("dav: source %q has no calendars", d.sourceID)
 	}
 	path := objectPath(model.NativeID(d.sourceID, colID), e.UID, ".ics")
-	_, err := d.cal.PutCalendarObject(ctx, path, ical.BuildEvent(e))
+	_, err := d.cal.PutCalendarObject(ctx, path, ical.BuildEvent(e), nil)
 	return err
 }
 
@@ -288,7 +288,7 @@ func (d *DAV) PutContact(ctx context.Context, colID string, c model.Contact) err
 		return fmt.Errorf("dav: source %q has no address books", d.sourceID)
 	}
 	path := objectPath(model.NativeID(d.sourceID, colID), c.UID, ".vcf")
-	_, err := d.card.PutAddressObject(ctx, path, vcard.BuildContact(c))
+	_, err := d.card.PutAddressObject(ctx, path, vcard.BuildContact(c), nil)
 	return err
 }
 
@@ -302,7 +302,7 @@ func (d *DAV) UpdateEvent(ctx context.Context, colID string, e model.Event) erro
 	if err != nil {
 		return err
 	}
-	_, err = d.cal.PutCalendarObject(ctx, e.Path, cal)
+	_, err = d.cal.PutCalendarObject(ctx, e.Path, cal, nil)
 	return err
 }
 
@@ -315,7 +315,7 @@ func (d *DAV) UpdateContact(ctx context.Context, colID string, c model.Contact) 
 	if err != nil {
 		return err
 	}
-	_, err = d.card.PutAddressObject(ctx, c.Path, card)
+	_, err = d.card.PutAddressObject(ctx, c.Path, card, nil)
 	return err
 }
 
@@ -324,14 +324,14 @@ func (d *DAV) DeleteEvent(ctx context.Context, colID, path string) error {
 	if d.cal == nil {
 		return fmt.Errorf("dav: source %q has no calendars", d.sourceID)
 	}
-	return d.cal.RemoveAll(ctx, path)
+	return d.cal.RemoveAll(ctx, path, nil)
 }
 
 func (d *DAV) DeleteContact(ctx context.Context, colID, path string) error {
 	if d.card == nil {
 		return fmt.Errorf("dav: source %q has no address books", d.sourceID)
 	}
-	return d.card.RemoveAll(ctx, path)
+	return d.card.RemoveAll(ctx, path, nil)
 }
 
 // objectPath joins a collection href and a UID-derived filename into the object

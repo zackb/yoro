@@ -48,7 +48,7 @@ yay -S yoro-git
 
 ### From source
 
-Requires Go 1.26+.
+Requires Go 1.27+.
 
 ```sh
 git clone https://github.com/zackb/yoro
