@@ -109,6 +109,9 @@ func (a App) Init() tea.Cmd {
 }
 
 func (a App) load() tea.Msg {
+	// Skip fetching hidden calendars (persisted states, then in-session
+	// toggles), so unchecked calendars cost no startup time.
+	a.store.SetHidden(a.cal.hiddenSet())
 	err := a.store.Load(context.Background())
 	return storeLoadedMsg{err: err, warnings: a.store.Warnings()}
 }
@@ -178,6 +181,10 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.setAsyncResult(msg.domain, msg.err, "save failed", verbed(msg.editing, msg.domain.noun()))
 		return a, nil
 
+	case fetchDoneMsg:
+		cmd, _ := a.cal.Update(msg)
+		return a, cmd
+
 	case tea.KeyMsg:
 		return a.handleKey(msg)
 	}
@@ -216,6 +223,12 @@ func (a App) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	switch {
 	case key.Matches(msg, a.keys.Quit):
+		// Remember checkbox state for the next run. Best-effort: quitting
+		// must never fail over this. Skipped before the first load so an
+		// early quit can't wipe the file with an empty map.
+		if len(a.cal.cals) > 0 {
+			_ = saveShown(a.cal.enabled)
+		}
 		return a, tea.Quit
 	case key.Matches(msg, a.keys.Help):
 		a.showHelp = true
@@ -531,7 +544,7 @@ func (a App) statusBar() string {
 		if n > 1 {
 			noun = "sources"
 		}
-		left += "  " + warn.Render(fmt.Sprintf("⚠ %d %s unavailable", n, noun))
+		left += "  " + warn.Render(fmt.Sprintf("%s %d %s unavailable", IconWarn, n, noun))
 	}
 	gap := a.width - lipgloss.Width(left) - lipgloss.Width(hints)
 	if gap < 1 {

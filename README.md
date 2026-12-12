@@ -62,6 +62,7 @@ make install   # installs to /usr/local by default; override with PREFIX=
 ```sh
 yoro                              # browse the configured sources
 yoro --calendars DIR --contacts DIR   # override the default local source's paths
+yoro --plain-icons                  # ASCII icons for terminals without a nerd font
 ```
 
 With no config file, Yoro reads a single local source from:
@@ -109,6 +110,7 @@ Notes:
   different hostnames. Yoro probes both protocols at the `url` you give; if a
   provider splits them, add two `dav` sources, one per host.
 - Yoro does **not** sync sources — see [docs/vdirsyncer.md](docs/vdirsyncer.md).
+- **Plain icons:** top-level `plain_icons = true` (or `--plain-icons`, or `YORO_PLAIN_ICONS=1`) selects ASCII icons for terminals without a nerd font.
 
 ### Keybindings
 

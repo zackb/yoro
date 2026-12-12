@@ -51,6 +51,8 @@ type memStore struct {
 	todos       map[string][]model.Todo
 	contacts    map[string][]model.Contact
 	warnings    []string // non-fatal problems from the most recent Load
+	hidden      map[string]bool
+	skipped     map[string]bool // collections listed but not fetched by Load
 }
 
 // New builds a Store over the given sources, browsed together.
@@ -61,6 +63,8 @@ func New(sources ...Source) Store {
 		events:   map[string][]model.Event{},
 		todos:    map[string][]model.Todo{},
 		contacts: map[string][]model.Contact{},
+		hidden:   map[string]bool{},
+		skipped:  map[string]bool{},
 	}
 	for _, src := range sources {
 		s.sources = append(s.sources, src.SourceInfo)
@@ -114,18 +118,29 @@ func (s *memStore) Load(ctx context.Context) error {
 
 	// Parse every collection concurrently, bounded by CPU count. Item-load
 	// failures are tolerated per collection rather than failing the whole load.
+	// Collections marked hidden are listed but never fetched, so unchecked
+	// calendars (notably slow DAV ones) cost no startup time.
+	s.mu.RLock()
+	hidden := s.hidden
+	s.mu.RUnlock()
+
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(runtime.NumCPU())
 
 	events := map[string][]model.Event{}
 	todos := map[string][]model.Todo{}
 	contacts := map[string][]model.Contact{}
+	skipped := map[string]bool{}
 	var mu sync.Mutex
 
 	for _, c := range cols {
 		c := c
 		b := s.backends[c.Source]
 		if b == nil {
+			continue
+		}
+		if hidden[c.ID] {
+			skipped[c.ID] = true
 			continue
 		}
 		g.Go(func() error {
@@ -166,8 +181,30 @@ func (s *memStore) Load(ctx context.Context) error {
 	s.todos = todos
 	s.contacts = contacts
 	s.warnings = warns
+	s.skipped = skipped
 	s.mu.Unlock()
 	return nil
+}
+
+// SetHidden replaces the set of collections Load skips fetching. The map is
+// copied so later caller mutations can't race an in-flight Load.
+func (s *memStore) SetHidden(hidden map[string]bool) {
+	cp := make(map[string]bool, len(hidden))
+	for id, hide := range hidden {
+		if hide {
+			cp[id] = true
+		}
+	}
+	s.mu.Lock()
+	s.hidden = cp
+	s.mu.Unlock()
+}
+
+// Loaded reports whether colID's items were fetched (see Store).
+func (s *memStore) Loaded(colID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !s.skipped[colID]
 }
 
 func (s *memStore) Warnings() []string {
@@ -196,6 +233,7 @@ func (s *memStore) Reload(ctx context.Context, colID string) error {
 		s.mu.Lock()
 		s.events[colID] = ev
 		s.todos[colID] = td
+		delete(s.skipped, colID)
 		s.mu.Unlock()
 	case model.KindAddressBook:
 		ct, err := b.Contacts(ctx, colID)
@@ -205,6 +243,7 @@ func (s *memStore) Reload(ctx context.Context, colID string) error {
 		sortContacts(ct)
 		s.mu.Lock()
 		s.contacts[colID] = ct
+		delete(s.skipped, colID)
 		s.mu.Unlock()
 	}
 	return nil

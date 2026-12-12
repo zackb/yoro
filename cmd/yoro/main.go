@@ -21,6 +21,7 @@ func main() {
 		showVersion = flag.Bool("version", false, "print version and exit")
 		calendars   = flag.String("calendars", "", "override the default local source's calendars directory")
 		contacts    = flag.String("contacts", "", "override the default local source's contacts directory")
+		plainIcons  = flag.Bool("plain-icons", false, "use plain ASCII icons instead of nerd-font glyphs")
 	)
 	flag.Parse()
 
@@ -42,6 +43,10 @@ func main() {
 		os.Exit(1)
 	}
 
+	if resolvePlainIcons(*plainIcons, cfg) {
+		ui.UsePlainIcons()
+	}
+
 	st := store.New(sources...)
 	app := ui.New(st)
 
@@ -50,6 +55,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "yoro:", err)
 		os.Exit(1)
 	}
+}
+
+// resolvePlainIcons reports whether plain ASCII icons are requested via the
+// --plain-icons flag, the YORO_PLAIN_ICONS environment variable, or the
+// plain_icons config key. Any source enables; the default is the nerd set.
+func resolvePlainIcons(flagVal bool, cfg config.Config) bool {
+	return flagVal || config.EnvPlainIcons() || cfg.PlainIcons
 }
 
 // applyDirFlags lets the --calendars/--contacts flags override the first local

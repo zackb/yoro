@@ -128,6 +128,13 @@ type Store interface {
 	Search(domain Domain, query string) []Match
 	// Reload re-scans a single collection (seam for future fsnotify/sync).
 	Reload(ctx context.Context, colID string) error
+	// SetHidden marks collections whose items Load skips (listed but never
+	// fetched) so unchecked calendars cost no startup time. A collection
+	// absent from the map is fetched. Reload clears the flag for its target.
+	SetHidden(hidden map[string]bool)
+	// Loaded reports whether a collection's items were fetched. False only
+	// for collections skipped as hidden; unknown IDs report true.
+	Loaded(colID string) bool
 	// CreateEvent persists a new event into colID and refreshes that collection.
 	// Returns ErrReadOnly if the owning source can't be written.
 	CreateEvent(ctx context.Context, colID string, e model.Event) error

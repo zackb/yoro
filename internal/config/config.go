@@ -49,9 +49,23 @@ func (s Source) Secret() (string, error) {
 	return s.Password, nil
 }
 
+// EnvPlainIcons reports whether YORO_PLAIN_ICONS requests plain ASCII icons.
+// True values are 1, true, yes, and on (case-insensitive); unset or anything
+// else means false.
+func EnvPlainIcons() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("YORO_PLAIN_ICONS"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
 // Config is the resolved configuration.
 type Config struct {
-	Sources []Source `toml:"sources"`
+	// PlainIcons selects ASCII icons instead of nerd-font glyphs. It can also
+	// be enabled per-run with --plain-icons or YORO_PLAIN_ICONS=1.
+	PlainIcons bool     `toml:"plain_icons"`
+	Sources    []Source `toml:"sources"`
 }
 
 // Default returns a single local source at the standard vdirsyncer/khal
@@ -82,7 +96,9 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if len(cfg.Sources) == 0 {
-		return Default(), nil
+		def := Default()
+		def.PlainIcons = cfg.PlainIcons
+		return def, nil
 	}
 	for i := range cfg.Sources {
 		s := &cfg.Sources[i]

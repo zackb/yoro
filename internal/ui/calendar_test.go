@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,83 @@ func TestWrapLinesPreservesBreaksAndWraps(t *testing.T) {
 		if strings.Contains(l, "…") {
 			t.Errorf("row was truncated with an ellipsis instead of wrapped: %q", l)
 		}
+	}
+}
+
+// TestToggleFetchesSkippedCalendar pins lazy toggle-on: enabling a collection
+// skipped at load flips the checkbox immediately, fetches async, and rebuilds
+// when the fetch lands.
+func TestToggleFetchesSkippedCalendar(t *testing.T) {
+	withShownPath(t)
+	cals := testCals()
+	if err := saveShown(map[string]bool{cals[1].ID: false}); err != nil {
+		t.Fatal(err)
+	}
+	pane := newCalendarPane(DefaultTheme(), DefaultKeyMap(),
+		fakeStore{cals: cals, skipped: map[string]bool{cals[1].ID: true}})
+	pane.refresh()
+	if pane.enabled[cals[1].ID] {
+		t.Fatal("expected Personal unchecked from saved state")
+	}
+
+	pane.focus = focusLeft
+	pane.sidebarIdx = 1
+	cmd := pane.toggleCollection()
+	if !pane.enabled[cals[1].ID] {
+		t.Fatal("checkbox should flip optimistically")
+	}
+	if cmd == nil {
+		t.Fatal("expected a fetch command for a skipped calendar")
+	}
+	if !pane.fetching[cals[1].ID] {
+		t.Error("fetch not marked in flight")
+	}
+	// A second toggle cycle while in flight must not start another fetch.
+	pane.toggleCollection()                         // off
+	if cmd := pane.toggleCollection(); cmd != nil { // on again
+		t.Error("duplicate fetch started while one is in flight")
+	}
+
+	res := cmd()
+	msg, ok := res.(fetchDoneMsg)
+	if !ok {
+		t.Fatalf("cmd returned %T, want fetchDoneMsg", res)
+	}
+	if msg.err != nil {
+		t.Fatalf("fetch failed: %v", msg.err)
+	}
+	if _, handled := pane.Update(msg); !handled {
+		t.Fatal("fetchDoneMsg not handled")
+	}
+	if pane.fetching[cals[1].ID] {
+		t.Error("fetch still marked in flight")
+	}
+
+	if _, handled := pane.Update(fetchDoneMsg{colID: cals[1].ID, err: errors.New("boom")}); !handled {
+		t.Fatal("error fetchDoneMsg not handled")
+	}
+	if !strings.Contains(pane.status, "boom") {
+		t.Errorf("status should report the error, got %q", pane.status)
+	}
+}
+
+// TestToggleLoadedNeedsNoFetch confirms toggling a loaded collection (or off)
+// issues no fetch command.
+func TestToggleLoadedNeedsNoFetch(t *testing.T) {
+	withShownPath(t)
+	cals := testCals()
+	pane := newCalendarPane(DefaultTheme(), DefaultKeyMap(), fakeStore{cals: cals})
+	pane.refresh()
+	pane.focus = focusLeft
+
+	if cmd := pane.toggleCollection(); cmd != nil {
+		t.Error("toggling off should not fetch")
+	}
+	if cmd := pane.toggleCollection(); cmd != nil {
+		t.Error("toggling on a loaded calendar should not fetch")
+	}
+	if len(pane.fetching) != 0 {
+		t.Errorf("nothing should be in flight: %v", pane.fetching)
 	}
 }
 
@@ -204,5 +282,52 @@ func TestWeekGrid(t *testing.T) {
 	}
 	if strings.Contains(rowFor("13:00"), "Standup") || strings.Count(rowFor("13:00"), "│") != 9 {
 		t.Errorf("13:00 row should be empty: %q", rowFor("13:00"))
+	}
+}
+
+// TestWrapLinesBreaksLongWords pins the agenda-detail overflow fix: an
+// unbreakable run (long token, hash, URL path) must be hard-split so no row
+// exceeds the width. Over-wide rows spill past lipgloss's fixed-width box,
+// wrap the terminal, and push the top row off-screen.
+func TestWrapLinesBreaksLongWords(t *testing.T) {
+	const width = 30
+	in := strings.Repeat("ab", 60) // 120 chars, no break opportunity
+	lines := wrapLines(in, width)
+	if len(lines) < 2 {
+		t.Fatalf("expected the long word to split into rows, got %q", lines)
+	}
+	for _, l := range lines {
+		if lipgloss.Width(l) > width {
+			t.Errorf("row exceeds width %d: %q", width, l)
+		}
+	}
+	if got := strings.Join(lines, ""); got != in {
+		t.Errorf("split lost content: got %q, want %q", got, in)
+	}
+}
+
+// TestDetailBodyClipsToWidth renders an event whose location and description
+// hold unbreakable words and requires every detail row to fit the column.
+func TestDetailBodyClipsToWidth(t *testing.T) {
+	const width = 30
+	word := strings.Repeat("ab", 60)
+	now := time.Now()
+	occ := model.Occurrence{
+		CollectionID: "c1",
+		Summary:      "Test event",
+		Start:        now,
+		End:          now.Add(time.Hour),
+		Event:        &model.Event{Location: word, Description: word + " " + word},
+	}
+	p := &calendarPane{
+		theme:   DefaultTheme(),
+		rows:    []agendaRow{{day: dayStart(now), occ: occ}},
+		selRows: []int{0},
+		colByID: map[string]model.Collection{"c1": {ID: "c1", Name: "Cal"}},
+	}
+	for _, l := range strings.Split(p.detailBody(width), "\n") {
+		if lipgloss.Width(l) > width {
+			t.Errorf("detail row exceeds width %d: %q", width, l)
+		}
 	}
 }

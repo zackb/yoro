@@ -39,9 +39,11 @@ Per-domain presentation (these differ on purpose):
 
 Item loading is eager for every source today (same as the original local-only
 flow), tolerating per-source/per-collection failures so one unreachable DAV
-server can't take down browsing of the others. The `Store.Reload(colID)` seam
-(routed to the owning backend) is where lazy/per-collection refresh or fsnotify
-would later hang.
+server can't take down browsing of the others — except calendars hidden in
+`shown-calendars.json`, which are listed but not fetched until toggled on
+(lazy per-collection `Reload`). The `Store.Reload(colID)` seam (routed to the
+owning backend) is where further lazy/per-collection refresh or fsnotify would
+later hang.
 
 ### DAV backend specifics
 

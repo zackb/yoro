@@ -17,8 +17,27 @@ import (
 // labelW is the column width reserved for field labels.
 const labelW = 12
 
-// formWidth is the outer width of the create/edit modal (including borders).
-const formWidth = 54
+// minFormWidth floors the modal width so the label and input columns fit on
+// narrow terminals.
+const minFormWidth = 54
+
+// descRows is the number of stacked inputs editing the event description. An
+// edited description with more lines grows past it so content is never lost.
+const descRows = 5
+
+// inputSlop reserves a cell past every input's Width: a textinput renders up
+// to Width+1 cells (scroll-window quirk plus the cursor cell), and without it
+// exact-fit rows lipgloss-wrap onto a fragment row.
+const inputSlop = 1
+
+// formWidthFor sizes the create/edit modal (including borders) at 80% of the
+// terminal width.
+func formWidthFor(total int) int {
+	if w := total * 80 / 100; w > minFormWidth {
+		return w
+	}
+	return minFormWidth
+}
 
 // errStyle renders form validation errors.
 var errStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#f7768e"))
@@ -32,7 +51,8 @@ var (
 )
 
 // fieldKind distinguishes a plain single-value field from the multi-value,
-// typed rows (email/phone) and the structured address row.
+// typed rows (email/phone), the structured address row, and the stacked
+// multi-line rows (event description).
 type fieldKind int
 
 const (
@@ -40,6 +60,7 @@ const (
 	kindTyped                   // value input + cyclable TYPE (email/phone)
 	kindAddr                    // structured address: several inputs + TYPE
 	kindChoice                  // cyclable fixed option list (e.g. recurrence)
+	kindMulti                   // stacked inputs joined with newlines (description)
 )
 
 // freqOptions are the recurrence frequencies the structured picker offers.
@@ -148,11 +169,11 @@ func eventFields(e model.Event) []formField {
 		field("time", "Time", timeVal),
 		field("duration", "Duration", strconv.Itoa(dur)),
 		field("location", "Location", e.Location),
-		field("description", "Description", e.Description),
 		field("url", "URL", e.URL),
 		choiceRow("repeat", "Repeat", freqOptions, indexOf(freqOptions, freq)),
 		field("interval", "Every", interval),
 		field("until", "Until", until),
+		descRow(e.Description),
 	}
 }
 
@@ -292,12 +313,30 @@ func newInput(val string) textinput.Model {
 	ti.Prompt = ""
 	ti.Width = 26
 	ti.SetValue(val)
-	ti.CursorEnd()
+	// Park the cursor at the start: a scrolled single-line input shows a
+	// window around the cursor, so CursorEnd would open every pre-filled
+	// value on its tail (mid-word) instead of its head.
+	ti.CursorStart()
 	return ti
 }
 
 func field(key, label, val string) formField {
 	return formField{key: key, label: label, kind: kindText, input: newInput(val)}
+}
+
+// descRow builds the multi-line description field: descRows stacked inputs (or
+// more when the loaded value needs them), joined with newlines on save.
+func descRow(val string) formField {
+	parts := strings.Split(val, "\n")
+	sub := make([]textinput.Model, max(descRows, len(parts)))
+	for i := range sub {
+		v := ""
+		if i < len(parts) {
+			v = parts[i]
+		}
+		sub[i] = newInput(v)
+	}
+	return formField{key: "description", label: "Description", kind: kindMulti, sub: sub}
 }
 
 // choiceRow builds a cyclable fixed-option field. The selected option is stored
@@ -398,11 +437,16 @@ func (f *createForm) update(msg tea.Msg) (submitted, cancelled bool, cmd tea.Cmd
 }
 
 // refs lists every focusable element in display order. Typed and address rows
-// contribute their value input(s) followed by their cyclable TYPE chip.
+// contribute their value input(s) followed by their cyclable TYPE chip;
+// multi-line rows contribute one stop per stacked input.
 func (f *createForm) refs() []focusRef {
 	var r []focusRef
 	for i := range f.fields {
 		switch f.fields[i].kind {
+		case kindMulti:
+			for s := range f.fields[i].sub {
+				r = append(r, focusRef{fi: i, si: s})
+			}
 		case kindAddr:
 			// The chip sits on the address header line, above the components, so
 			// it is the first focus stop (matching top-to-bottom reading order).
@@ -438,7 +482,7 @@ func (f *createForm) cur() focusRef {
 
 func (f *createForm) inputPtr(ref focusRef) *textinput.Model {
 	fld := &f.fields[ref.fi]
-	if fld.kind == kindAddr {
+	if fld.kind == kindAddr || fld.kind == kindMulti {
 		return &fld.sub[ref.si]
 	}
 	return &fld.input
@@ -584,8 +628,19 @@ func (fld *formField) toAddress() model.Address {
 
 func (f *createForm) get(key string) string {
 	for i := range f.fields {
-		if f.fields[i].kind == kindText && f.fields[i].key == key {
-			return strings.TrimSpace(f.fields[i].input.Value())
+		fld := &f.fields[i]
+		if fld.key != key {
+			continue
+		}
+		if fld.kind == kindMulti {
+			vals := make([]string, len(fld.sub))
+			for s := range fld.sub {
+				vals[s] = fld.sub[s].Value()
+			}
+			return strings.TrimSpace(strings.Join(vals, "\n"))
+		}
+		if fld.kind == kindText {
+			return strings.TrimSpace(fld.input.Value())
 		}
 	}
 	return ""
@@ -768,6 +823,20 @@ func (f *createForm) bodyLines() (lines []string, focusLine int) {
 	cur := f.cur()
 	for i := range f.fields {
 		fld := &f.fields[i]
+		if fld.kind == kindMulti {
+			for s := range fld.sub {
+				subFocused := cur.fi == i && cur.si == s
+				if subFocused {
+					focusLine = len(lines)
+				}
+				label := ""
+				if s == 0 {
+					label = fld.label
+				}
+				lines = append(lines, f.marker(subFocused)+f.theme.Label.Render(PadRight(label, labelW))+" "+fld.sub[s].View())
+			}
+			continue
+		}
 		if fld.kind == kindAddr {
 			typeFocused := cur.fi == i && cur.typ
 			if typeFocused {
@@ -804,9 +873,58 @@ func (f *createForm) bodyLines() (lines []string, focusLine int) {
 	return lines, focusLine
 }
 
+// sizeInputs stretches every value input to fill the modal's inner width, so a
+// wider terminal yields wider fields instead of dead space. Widths derive per
+// render (like the search inputs), keeping every row within the column.
+func (f *createForm) sizeInputs(innerW int) {
+	base := innerW - (2 + labelW + 1) - inputSlop // marker + label + space
+	for i := range f.fields {
+		fld := &f.fields[i]
+		w := base
+		if fld.kind == kindTyped {
+			w -= 2 + chipWidth(fld) // gap + TYPE chip sharing the row
+		}
+		if w < 8 {
+			w = 8
+		}
+		sizeInput(&fld.input, w)
+		for s := range fld.sub {
+			sizeInput(&fld.sub[s], w)
+		}
+	}
+}
+
+// sizeInput applies a render width and refreshes the input's scroll window. A
+// textinput caches its visible slice and only recomputes it when the cursor
+// leaves that slice, so a bare Width assignment leaves a stale narrow window
+// (a few chars + blanks) until the next Home/End. The End-then-restore dance
+// forces a recompute at the new width while keeping the cursor put.
+func sizeInput(in *textinput.Model, w int) {
+	if in.Width == w {
+		return
+	}
+	in.Width = w
+	pos := in.Position()
+	in.CursorEnd()
+	in.SetCursor(pos)
+}
+
+// chipWidth is the display width of a typed row's TYPE chip on its row.
+func chipWidth(fld *formField) int {
+	label := "none"
+	if len(fld.types) > 0 {
+		label = fld.types[fld.typeIdx]
+	}
+	return lipgloss.Width("‹ " + label + " ›")
+}
+
 // view renders the form centered in the given terminal size, scrolling the field
 // region so the focused field stays visible when the form overflows.
 func (f *createForm) view(width, height int) string {
+	modalW := formWidthFor(width)
+	innerW := max(modalW-2, 1)
+	f.sizeInputs(innerW)
+
 	verb := "New"
 	if f.editing {
 		verb = "Edit"
@@ -847,7 +965,7 @@ func (f *createForm) view(width, height int) string {
 	}
 
 	var b strings.Builder
-	b.WriteString(f.theme.Title.Render(header) + "\n\n")
+	b.WriteString(f.theme.Title.Render(Truncate(header, innerW)) + "\n\n")
 	if top {
 		b.WriteString(f.theme.ItemDim.Render("  ↑ more") + "\n")
 	}
@@ -861,13 +979,13 @@ func (f *createForm) view(width, height int) string {
 	if f.err != "" {
 		b.WriteString("\n" + errStyle.Render(f.err) + "\n")
 	}
-	b.WriteString("\n" + f.theme.Help.Render(packHelp(f.helpParts(), formWidth-2)))
+	b.WriteString("\n" + f.theme.Help.Render(packHelp(f.helpParts(), innerW)))
 
 	content := b.String()
 	// +3 = two borders plus the (empty) title row Column always reserves; without
 	// it the final body line (the help) is truncated.
 	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
-		f.theme.Column("", content, formWidth, lipgloss.Height(content)+3, true))
+		f.theme.Column("", content, modalW, lipgloss.Height(content)+3, true))
 }
 
 // helpParts lists the always-available actions plus hints contextual to the
