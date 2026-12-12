@@ -17,6 +17,7 @@ type confirmPrompt struct {
 	domain Mode   // which pane the item belongs to
 	colID  string // owning collection
 	path   string // write-back locator of the item to delete
+	etag   string // version of the item shown to the user (DAV only)
 }
 
 // view renders the prompt centered in the given terminal size.

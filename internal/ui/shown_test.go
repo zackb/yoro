@@ -51,10 +51,10 @@ func (s fakeStore) UpdateEvent(context.Context, string, model.Event) error {
 func (s fakeStore) UpdateContact(context.Context, string, model.Contact) error {
 	return nil
 }
-func (s fakeStore) DeleteEvent(context.Context, string, string) error {
+func (s fakeStore) DeleteEvent(context.Context, string, string, string) error {
 	return nil
 }
-func (s fakeStore) DeleteContact(context.Context, string, string) error {
+func (s fakeStore) DeleteContact(context.Context, string, string, string) error {
 	return nil
 }
 func (s fakeStore) SetHidden(hidden map[string]bool) {

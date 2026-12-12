@@ -165,12 +165,12 @@ func (l *Local) UpdateContact(ctx context.Context, colID string, c model.Contact
 }
 
 // DeleteEvent and DeleteContact remove the item's file in place, located by its
-// write-back path.
-func (l *Local) DeleteEvent(ctx context.Context, colID, path string) error {
+// write-back path. Local files have no ETag.
+func (l *Local) DeleteEvent(ctx context.Context, colID, path, _ string) error {
 	return os.Remove(path)
 }
 
-func (l *Local) DeleteContact(ctx context.Context, colID, path string) error {
+func (l *Local) DeleteContact(ctx context.Context, colID, path, _ string) error {
 	return os.Remove(path)
 }
 

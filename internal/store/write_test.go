@@ -148,7 +148,7 @@ func TestDeleteEventLocal(t *testing.T) {
 		t.Fatal("created event missing path")
 	}
 
-	if err := st.DeleteEvent(ctx, colID, path); err != nil {
+	if err := st.DeleteEvent(ctx, colID, path, ""); err != nil {
 		t.Fatalf("DeleteEvent: %v", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -183,7 +183,7 @@ func TestDeleteContactLocal(t *testing.T) {
 		t.Fatal("created contact missing path")
 	}
 
-	if err := st.DeleteContact(ctx, colID, path); err != nil {
+	if err := st.DeleteContact(ctx, colID, path, ""); err != nil {
 		t.Fatalf("DeleteContact: %v", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -205,7 +205,7 @@ func TestDeleteMissingPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	colID := st.Calendars()[0].ID
-	if err := st.DeleteEvent(ctx, colID, ""); err == nil {
+	if err := st.DeleteEvent(ctx, colID, "", ""); err == nil {
 		t.Fatal("expected error deleting without Path")
 	}
 }

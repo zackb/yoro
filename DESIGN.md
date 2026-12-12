@@ -49,9 +49,11 @@ later hang.
 
 The DAV backend re-encodes the parsed go-ical/go-vcard objects returned by
 `go-webdav` back to bytes and feeds them through the existing `internal/ical`
-and `internal/vcard` decoders, so there is a single parse path. `ETag` is
-captured for the future `If-Match` write seam; calendar color is not exposed by
-the CalDAV client structs, so DAV calendars currently have no color.
+and `internal/vcard` decoders, so there is a single parse path. Updates
+and deletes send the loaded `ETag` as `If-Match`, so a stale write fails with
+`dav.ErrConflict` instead of overwriting newer server data. Malformed objects are
+skipped without hiding the rest of their collection. DAV calendars currently have
+no color.
 
 ## Vim-style editing (with visual mode)
 
@@ -95,8 +97,7 @@ When editing a value (an email, a NOTE/DESCRIPTION):
   preserves unknown properties we don't model (custom `X-` props, attachments)
   losslessly. Both libraries retain the full property tree, so this is clean.
 - Saves should be **atomic** (write temp file + rename) and bump `SEQUENCE`/`REV`.
-  That same conditional-write discipline becomes `If-Match` ETag PUTs for DAV with
-  no rework.
+  DAV updates and deletes are conditional on the loaded `ETag` (`If-Match`).
 
 ### Suggested phasing (editing milestone)
 
@@ -131,8 +132,6 @@ When editing a value (an email, a NOTE/DESCRIPTION):
    delete (single `RECURRENCE-ID` override / `EXDATE`), this-and-future splitting, and
    `BYDAY`/weekday multiselect in the picker.
 5. Visual mode for bulk record operations; richer in-field vim motions.
-   (`If-Match` conditional PUTs land once go-webdav exposes the option; until then
-   create, update, and delete are last-write-wins.)
 
 ### Create/edit form coverage
 

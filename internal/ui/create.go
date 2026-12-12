@@ -692,7 +692,7 @@ func (f *createForm) buildEvent() (model.Event, error) {
 	ev.URL = f.get("url")
 	ev.RRule = f.recurrence(ev.AllDay)
 	if f.editing {
-		ev.UID, ev.Path, ev.Raw = f.origEvent.UID, f.origEvent.Path, f.origEvent.Raw
+		ev.UID, ev.Path, ev.ETag, ev.Raw = f.origEvent.UID, f.origEvent.Path, f.origEvent.ETag, f.origEvent.Raw
 	}
 	return ev, nil
 }
@@ -764,7 +764,7 @@ func (f *createForm) buildContact() (model.Contact, error) {
 		}
 	}
 	if f.editing {
-		c.UID, c.Path, c.Raw = f.origContact.UID, f.origContact.Path, f.origContact.Raw
+		c.UID, c.Path, c.ETag, c.Raw = f.origContact.UID, f.origContact.Path, f.origContact.ETag, f.origContact.Raw
 	}
 	return c, nil
 }

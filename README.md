@@ -174,7 +174,7 @@ See [`man/yoro.1`](man/yoro.1) for the manual page.
 - [x] Full month-grid calendar view (toggle)
 - [x] Hourly week-grid calendar view (toggle)
 - [ ] Per-instance recurring edits (`RECURRENCE-ID` / this-and-future)
-- [ ] `If-Match` conditional `PUT`s once go-webdav exposes them
+- [x] DAV edits and deletes refuse to overwrite newer server changes (`If-Match`)
 
 ## License
 

@@ -1,16 +1,18 @@
-// Package dav implements a read-only store.Backend over CalDAV and CardDAV
+// Package dav implements a store.WriteBackend over CalDAV and CardDAV
 // using emersion/go-webdav. Calendar and address objects come back as the same
 // go-ical / go-vcard types Yoro already parses, so the existing decoders are
 // reused: an object is re-encoded to its on-the-wire bytes and fed through
-// internal/ical or internal/vcard, preserving ETags for a future write seam.
+// internal/ical or internal/vcard, preserving ETags for conditional writes.
 package dav
 
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/emersion/go-webdav"
@@ -22,7 +24,36 @@ import (
 	"github.com/zackb/yoro/internal/vcard"
 )
 
-// DAV is a read-only CalDAV/CardDAV backend. A single endpoint may expose
+// ErrConflict is returned when an update or delete targets an object that changed
+// on the server after it was loaded.
+var ErrConflict = errors.New("changed on the server since last load; reload and try again")
+
+// conflictClient turns 412 Precondition Failed into ErrConflict, since
+// go-webdav's own HTTP error type is internal.
+type conflictClient struct{ webdav.HTTPClient }
+
+func (c conflictClient) Do(req *http.Request) (*http.Response, error) {
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		resp.Body.Close()
+		return nil, ErrConflict
+	}
+	return resp, nil
+}
+
+// ifMatch builds an If-Match condition from a stored (unquoted) ETag. An empty
+// ETag yields no condition.
+func ifMatch(etag string) webdav.ConditionalMatch {
+	if etag == "" {
+		return ""
+	}
+	return webdav.ConditionalMatch(strconv.Quote(etag))
+}
+
+// DAV is a CalDAV/CardDAV backend. A single endpoint may expose
 // calendars, address books, or both; whichever discovery succeeds is used.
 type DAV struct {
 	sourceID string
@@ -45,7 +76,7 @@ type DAV struct {
 // CardDAV discovery is deferred to Connect, which the store runs off the UI
 // thread so an unreachable server never blocks startup.
 func New(sourceID, endpoint, username, password string) *DAV {
-	hc := webdav.HTTPClientWithBasicAuth(http.DefaultClient, username, password)
+	hc := conflictClient{webdav.HTTPClientWithBasicAuth(http.DefaultClient, username, password)}
 	d := &DAV{sourceID: sourceID, endpoint: endpoint, hc: hc}
 	if u, err := url.Parse(endpoint); err == nil {
 		d.base = u.Scheme + "://" + u.Host
@@ -79,32 +110,30 @@ func (d *DAV) Connect(ctx context.Context) error {
 	return nil
 }
 
+// Collections lists what the server reports. go-webdav returns the readable
+// entries alongside any error, so one bad entry doesn't hide the rest.
 func (d *DAV) Collections(ctx context.Context) ([]model.Collection, error) {
 	var cols []model.Collection
 	if d.cal != nil {
-		cals, err := d.cal.FindCalendars(ctx, d.calHome)
-		if err == nil {
-			for _, c := range cals {
-				cols = append(cols, model.Collection{
-					ID:     model.NamespaceID(d.sourceID, c.Path),
-					Source: d.sourceID,
-					Name:   c.Name,
-					Kind:   model.KindCalendar,
-				})
-			}
+		cals, _ := d.cal.FindCalendars(ctx, d.calHome)
+		for _, c := range cals {
+			cols = append(cols, model.Collection{
+				ID:     model.NamespaceID(d.sourceID, c.Path),
+				Source: d.sourceID,
+				Name:   c.Name,
+				Kind:   model.KindCalendar,
+			})
 		}
 	}
 	if d.card != nil {
-		books, err := d.card.FindAddressBooks(ctx, d.cardHome)
-		if err == nil {
-			for _, b := range books {
-				cols = append(cols, model.Collection{
-					ID:     model.NamespaceID(d.sourceID, b.Path),
-					Source: d.sourceID,
-					Name:   b.Name,
-					Kind:   model.KindAddressBook,
-				})
-			}
+		books, _ := d.card.FindAddressBooks(ctx, d.cardHome)
+		for _, b := range books {
+			cols = append(cols, model.Collection{
+				ID:     model.NamespaceID(d.sourceID, b.Path),
+				Source: d.sourceID,
+				Name:   b.Name,
+				Kind:   model.KindAddressBook,
+			})
 		}
 	}
 	return cols, nil
@@ -146,7 +175,8 @@ func (d *DAV) fetchCalendar(ctx context.Context, colID string) (ical.File, error
 		CompRequest: caldav.CalendarCompRequest{Name: "VCALENDAR", AllProps: true, AllComps: true},
 		CompFilter:  caldav.CompFilter{Name: "VCALENDAR"},
 	})
-	if err != nil {
+	// Malformed objects are reported in err alongside the readable ones.
+	if err != nil && len(objs) == 0 {
 		return ical.File{}, err
 	}
 	var out ical.File
@@ -180,13 +210,14 @@ func (d *DAV) Contacts(ctx context.Context, colID string) ([]model.Contact, erro
 	objs, err := d.card.QueryAddressBook(ctx, book, &carddav.AddressBookQuery{
 		DataRequest: carddav.AddressDataRequest{AllProp: true},
 	})
-	if err != nil {
+	// Malformed objects are reported in err alongside the readable ones.
+	if err != nil && len(objs) == 0 {
 		// Google (and some others) reject the addressbook-query REPORT with 400.
 		// Fall back to enumerating object hrefs with a plain PROPFIND, then
 		// fetching them via addressbook-multiget, which those servers accept.
 		objs, err = d.multiGetAll(ctx, book)
 	}
-	if err != nil {
+	if err != nil && len(objs) == 0 {
 		return nil, err
 	}
 	var out []model.Contact
@@ -271,8 +302,7 @@ func (d *DAV) enumerate(ctx context.Context, collection string) ([]string, error
 }
 
 // PutEvent creates or replaces a calendar object. For create the UID is fresh,
-// so the object path (<collection>/<UID>.ics) is new; go-webdav issues a plain
-// PUT (no If-None-Match yet). The returned ETag is recorded on the model.
+// so the object path (<collection>/<UID>.ics) is new and the PUT is unconditional.
 func (d *DAV) PutEvent(ctx context.Context, colID string, e model.Event) error {
 	if d.cal == nil {
 		return fmt.Errorf("dav: source %q has no calendars", d.sourceID)
@@ -293,7 +323,8 @@ func (d *DAV) PutContact(ctx context.Context, colID string, c model.Contact) err
 }
 
 // UpdateEvent mutates the event's original object in place and PUTs it back to
-// its existing href (e.Path), preserving unmodeled properties.
+// its existing href (e.Path), preserving unmodeled properties. Returns ErrConflict
+// if the object changed on the server since it was loaded.
 func (d *DAV) UpdateEvent(ctx context.Context, colID string, e model.Event) error {
 	if d.cal == nil {
 		return fmt.Errorf("dav: source %q has no calendars", d.sourceID)
@@ -302,11 +333,12 @@ func (d *DAV) UpdateEvent(ctx context.Context, colID string, e model.Event) erro
 	if err != nil {
 		return err
 	}
-	_, err = d.cal.PutCalendarObject(ctx, e.Path, cal, nil)
+	_, err = d.cal.PutCalendarObject(ctx, e.Path, cal, &caldav.PutCalendarObjectOptions{IfMatch: ifMatch(e.ETag)})
 	return err
 }
 
-// UpdateContact mutates the contact's original object in place and PUTs it back.
+// UpdateContact mutates the contact's original object in place and PUTs it back,
+// with the same conflict check as UpdateEvent.
 func (d *DAV) UpdateContact(ctx context.Context, colID string, c model.Contact) error {
 	if d.card == nil {
 		return fmt.Errorf("dav: source %q has no address books", d.sourceID)
@@ -315,23 +347,24 @@ func (d *DAV) UpdateContact(ctx context.Context, colID string, c model.Contact) 
 	if err != nil {
 		return err
 	}
-	_, err = d.card.PutAddressObject(ctx, c.Path, card, nil)
+	_, err = d.card.PutAddressObject(ctx, c.Path, card, &carddav.PutAddressObjectOptions{IfMatch: ifMatch(c.ETag)})
 	return err
 }
 
-// DeleteEvent and DeleteContact remove the object at its existing href (path).
-func (d *DAV) DeleteEvent(ctx context.Context, colID, path string) error {
+// DeleteEvent and DeleteContact remove the object at its existing href (path),
+// returning ErrConflict if it no longer matches etag.
+func (d *DAV) DeleteEvent(ctx context.Context, colID, path, etag string) error {
 	if d.cal == nil {
 		return fmt.Errorf("dav: source %q has no calendars", d.sourceID)
 	}
-	return d.cal.RemoveAll(ctx, path, nil)
+	return d.cal.RemoveAll(ctx, path, &webdav.RemoveAllOptions{IfMatch: ifMatch(etag)})
 }
 
-func (d *DAV) DeleteContact(ctx context.Context, colID, path string) error {
+func (d *DAV) DeleteContact(ctx context.Context, colID, path, etag string) error {
 	if d.card == nil {
 		return fmt.Errorf("dav: source %q has no address books", d.sourceID)
 	}
-	return d.card.RemoveAll(ctx, path, nil)
+	return d.card.RemoveAll(ctx, path, &webdav.RemoveAllOptions{IfMatch: ifMatch(etag)})
 }
 
 // objectPath joins a collection href and a UID-derived filename into the object

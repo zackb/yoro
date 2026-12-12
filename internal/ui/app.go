@@ -345,6 +345,7 @@ func (a *App) openDelete() {
 			domain:  ModeCalendar,
 			colID:   occ.CollectionID,
 			path:    occ.Event.Path,
+			etag:    occ.Event.ETag,
 		}
 	case ModeContacts:
 		c, ok := a.con.selected()
@@ -360,6 +361,7 @@ func (a *App) openDelete() {
 			domain:  ModeContacts,
 			colID:   col.ID,
 			path:    c.Path,
+			etag:    c.ETag,
 		}
 	}
 }
@@ -389,9 +391,9 @@ func (a App) deleteCmd(c *confirmPrompt) tea.Cmd {
 		var err error
 		switch c.domain {
 		case ModeCalendar:
-			err = st.DeleteEvent(ctx, c.colID, c.path)
+			err = st.DeleteEvent(ctx, c.colID, c.path, c.etag)
 		case ModeContacts:
-			err = st.DeleteContact(ctx, c.colID, c.path)
+			err = st.DeleteContact(ctx, c.colID, c.path, c.etag)
 		}
 		return deleteDoneMsg{domain: c.domain, err: err}
 	}

@@ -531,3 +531,48 @@ func TestEditDescriptionKeepsLongValues(t *testing.T) {
 		t.Errorf("description = %q, want %q", ev.Description, orig.Description)
 	}
 }
+
+// TestEditKeepsETag confirms an edited item carries the loaded ETag, which DAV
+// updates need to detect conflicting server changes.
+func TestEditKeepsETag(t *testing.T) {
+	now := time.Now()
+	ef := newEditEventForm(DefaultTheme(), model.Collection{}, "",
+		model.Event{Summary: "S", Start: now, End: now.Add(time.Hour), ETag: "v1"})
+	ev, err := ef.buildEvent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.ETag != "v1" {
+		t.Errorf("event ETag = %q, want v1", ev.ETag)
+	}
+	cf := newEditContactForm(DefaultTheme(), model.Collection{}, "",
+		model.Contact{Name: model.StructuredName{Given: "Ada"}, ETag: "v1"})
+	c, err := cf.buildContact()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ETag != "v1" {
+		t.Errorf("contact ETag = %q, want v1", c.ETag)
+	}
+}
+
+// TestDeletePromptKeepsETag confirms the delete prompt carries the ETag of the
+// item shown to the user.
+func TestDeletePromptKeepsETag(t *testing.T) {
+	withShownPath(t)
+	app := New(fakeStore{})
+	app.cal.rows = []agendaRow{{occ: model.Occurrence{Event: &model.Event{Path: "/e", ETag: "v1"}}}}
+	app.cal.selRows = []int{0}
+	app.openDelete()
+	if app.confirm == nil || app.confirm.etag != "v1" {
+		t.Errorf("event prompt = %+v, want etag v1", app.confirm)
+	}
+
+	app.mode = ModeContacts
+	app.con.all = []model.Contact{{Path: "/c", ETag: "v2"}}
+	app.con.filtered = []int{0}
+	app.openDelete()
+	if app.confirm == nil || app.confirm.etag != "v2" {
+		t.Errorf("contact prompt = %+v, want etag v2", app.confirm)
+	}
+}
