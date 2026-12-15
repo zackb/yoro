@@ -287,7 +287,12 @@ DTEND:20260616T130000Z
 SUMMARY:Title
 BEGIN:VALARM
 ACTION:DISPLAY
+DESCRIPTION:ping
 TRIGGER:-PT2H
+DURATION:PT5M
+REPEAT:3
+ACKNOWLEDGED:20260616T100000Z
+X-CUSTOM:keepme
 END:VALARM
 BEGIN:VALARM
 ACTION:DISPLAY
@@ -303,7 +308,9 @@ END:VCALENDAR
 	start := time.Date(2026, 6, 16, 12, 0, 0, 0, time.UTC)
 	base := model.Event{UID: "edit-1", Summary: "Title", Start: start, End: start.Add(time.Hour)}
 
-	// Replace the managed alarm; the absolute and EMAIL alarms must survive.
+	// Replace the managed alarm; the absolute and EMAIL alarms must survive,
+	// and so must the replaced alarm's sibling properties — except the stale
+	// ACKNOWLEDGED, which must not suppress the new trigger.
 	withAlarm := base
 	withAlarm.Alarms = []model.Alarm{{Trigger: "-PT10M"}}
 	cal, err := UpdateEvent([]byte(raw), withAlarm)
@@ -312,12 +319,30 @@ END:VCALENDAR
 	}
 	data, _ := Marshal(cal)
 	out := string(data)
-	if strings.Contains(out, "TRIGGER:-PT2H") {
-		t.Errorf("managed alarm not replaced:\n%s", out)
+	for _, gone := range []string{"TRIGGER:-PT2H", "ACKNOWLEDGED:"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("stale %q survived:\n%s", gone, out)
+		}
 	}
-	for _, want := range []string{"TRIGGER:-PT10M", "TRIGGER:20260616T090000Z", "ACTION:EMAIL"} {
+	for _, want := range []string{"TRIGGER:-PT10M", "DESCRIPTION:ping", "DURATION:PT5M", "REPEAT:3", "X-CUSTOM:keepme", "TRIGGER:20260616T090000Z", "ACTION:EMAIL"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+
+	// An untouched Notify (same trigger back) round-trips the whole VALARM,
+	// ACKNOWLEDGED included.
+	untouched := base
+	untouched.Alarms = []model.Alarm{{Action: "DISPLAY", Trigger: "-PT2H", Description: "ping"}}
+	cal, err = UpdateEvent([]byte(raw), untouched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = Marshal(cal)
+	out = string(data)
+	for _, want := range []string{"TRIGGER:-PT2H", "DESCRIPTION:ping", "DURATION:PT5M", "REPEAT:3", "ACKNOWLEDGED:20260616T100000Z", "X-CUSTOM:keepme"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("untouched VALARM lost %q:\n%s", want, out)
 		}
 	}
 

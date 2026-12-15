@@ -102,33 +102,68 @@ func setRecur(props goical.Props, rule string) {
 	props.Set(prop)
 }
 
-// applyAlarms replaces the VALARMs Notify manages (DISPLAY + relative trigger)
-// with e.Alarms, emitting each as ACTION:DISPLAY (DESCRIPTION from the alarm,
-// or the event summary when blank). Absolute and non-DISPLAY alarms pass
-// through untouched.
+// applyAlarms syncs the VALARMs Notify manages (DISPLAY + relative trigger)
+// with e.Alarms. Managed alarms pair up by position and update TRIGGER in
+// place, so sibling properties (REPEAT, DURATION, ATTACH, …) survive; surplus
+// managed alarms are dropped and missing ones appended fresh. Absolute and
+// non-DISPLAY alarms pass through untouched.
 func applyAlarms(target *goical.Component, e model.Event) {
-	var kept []*goical.Component
+	var kept, managed []*goical.Component
 	for _, child := range target.Children {
 		if child.Name == goical.CompAlarm && isManagedAlarm(child) {
+			managed = append(managed, child)
 			continue
 		}
 		kept = append(kept, child)
 	}
-	for _, a := range e.Alarms {
-		desc := a.Description
-		if desc == "" {
-			desc = e.Summary
-		}
-		alarm := goical.NewComponent(goical.CompAlarm)
-		alarm.Props.SetText(goical.PropAction, "DISPLAY")
-		alarm.Props.SetText(goical.PropDescription, desc)
-		trig := goical.NewProp(goical.PropTrigger)
-		trig.SetValueType(goical.ValueDuration)
-		trig.Value = a.Trigger
-		alarm.Props.Set(trig)
-		kept = append(kept, alarm)
+	n := len(managed)
+	if len(e.Alarms) < n {
+		n = len(e.Alarms)
+	}
+	for i := 0; i < n; i++ {
+		updateAlarmTrigger(managed[i], e.Alarms[i])
+		kept = append(kept, managed[i])
+	}
+	for _, a := range e.Alarms[n:] {
+		kept = append(kept, newAlarm(a, e.Summary))
 	}
 	target.Children = kept
+}
+
+// updateAlarmTrigger rewrites one managed VALARM's TRIGGER in place,
+// preserving sibling properties. An unchanged trigger is a no-op (so untouched
+// Notify fields round-trip byte-identically); a changed trigger drops
+// ACKNOWLEDGED — an ack for the old trigger must not suppress the new one —
+// and picks up a new description when the alarm carries one.
+func updateAlarmTrigger(alarm *goical.Component, a model.Alarm) {
+	old := alarm.Props.Get(goical.PropTrigger)
+	if old == nil || old.Value == a.Trigger {
+		return
+	}
+	np := *old
+	np.Value = a.Trigger
+	alarm.Props.Set(&np)
+	delete(alarm.Props, "ACKNOWLEDGED")
+	if a.Description != "" {
+		alarm.Props.SetText(goical.PropDescription, a.Description)
+	}
+}
+
+// newAlarm builds a fresh DISPLAY VALARM: TRIGGER plus DESCRIPTION (the alarm
+// text, or the event summary when blank, since DISPLAY requires one).
+func newAlarm(a model.Alarm, summary string) *goical.Component {
+	desc := a.Description
+	if desc == "" {
+		desc = summary
+	}
+	alarm := goical.NewComponent(goical.CompAlarm)
+	alarm.Props.SetText(goical.PropAction, "DISPLAY")
+	alarm.Props.SetText(goical.PropDescription, desc)
+	trig := goical.NewProp(goical.PropTrigger)
+	trig.SetValueType(goical.ValueDuration)
+	trig.Value = a.Trigger
+	alarm.Props.Set(trig)
+	return alarm
 }
 
 // isManagedAlarm mirrors ManagedAlarms for a raw VALARM component.
