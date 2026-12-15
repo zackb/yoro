@@ -113,6 +113,37 @@ func TestToggleLoadedNeedsNoFetch(t *testing.T) {
 	}
 }
 
+// TestDetailBodyShowsNotify confirms a managed VALARM renders on the EVENT tab
+// as "10m before", and checks the trigger display mapping.
+func TestDetailBodyShowsNotify(t *testing.T) {
+	const width = 40
+	now := time.Now()
+	occ := model.Occurrence{
+		CollectionID: "c1",
+		Summary:      "Test event",
+		Start:        now,
+		End:          now.Add(time.Hour),
+		Event:        &model.Event{Alarms: []model.Alarm{{Action: "DISPLAY", Trigger: "-PT10M"}}},
+	}
+	p := &calendarPane{
+		theme:   DefaultTheme(),
+		rows:    []agendaRow{{day: dayStart(now), occ: occ}},
+		selRows: []int{0},
+		colByID: map[string]model.Collection{"c1": {ID: "c1", Name: "Cal"}},
+	}
+	if body := p.detailBody(width); !strings.Contains(body, "10m before") {
+		t.Errorf("detail missing notify line:\n%s", body)
+	}
+	for trig, want := range map[string]string{
+		"-PT10M": "10m before", "-P1W": "1w before", "PT0S": "at start",
+		"PT5M": "5m after", "20260101T090000Z": "20260101T090000Z",
+	} {
+		if got := displayNotify(trig); got != want {
+			t.Errorf("displayNotify(%q) = %q, want %q", trig, got, want)
+		}
+	}
+}
+
 // TestSyncAnchorOutOfBoundsCursor guards the defensive bounds check: a stale
 // curIdx (left over after a rebuild dropped rows) must not panic syncAnchor.
 func TestSyncAnchorOutOfBoundsCursor(t *testing.T) {

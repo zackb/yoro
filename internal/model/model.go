@@ -93,6 +93,7 @@ type Attendee struct {
 
 // Alarm is a VALARM trigger.
 type Alarm struct {
+	Action      string // e.g. DISPLAY, EMAIL; empty when absent
 	Trigger     string // raw TRIGGER value, e.g. -PT2H
 	Description string
 }

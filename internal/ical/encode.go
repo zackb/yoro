@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	goical "github.com/emersion/go-ical"
@@ -28,6 +29,7 @@ func BuildEvent(e model.Event) *goical.Calendar {
 	ev.Props.SetText(goical.PropUID, e.UID)
 	ev.Props.SetDateTime(goical.PropDateTimeStamp, time.Now().UTC())
 	applyEventProps(ev.Props, e)
+	applyAlarms(ev.Component, e)
 	cal.Children = append(cal.Children, ev.Component)
 	return cal
 }
@@ -52,6 +54,7 @@ func UpdateEvent(raw []byte, e model.Event) (*goical.Calendar, error) {
 		return nil, fmt.Errorf("ical: event %q not found for update", e.UID)
 	}
 	applyEventProps(target.Props, e)
+	applyAlarms(target, e)
 	seq := 0
 	if s := text(target, goical.PropSequence); s != "" {
 		seq, _ = strconv.Atoi(s)
@@ -97,6 +100,52 @@ func setRecur(props goical.Props, rule string) {
 	prop.SetValueType(goical.ValueRecurrence)
 	prop.Value = rule
 	props.Set(prop)
+}
+
+// applyAlarms replaces the VALARMs Notify manages (DISPLAY + relative trigger)
+// with e.Alarms, emitting each as ACTION:DISPLAY (DESCRIPTION from the alarm,
+// or the event summary when blank). Absolute and non-DISPLAY alarms pass
+// through untouched.
+func applyAlarms(target *goical.Component, e model.Event) {
+	var kept []*goical.Component
+	for _, child := range target.Children {
+		if child.Name == goical.CompAlarm && isManagedAlarm(child) {
+			continue
+		}
+		kept = append(kept, child)
+	}
+	for _, a := range e.Alarms {
+		desc := a.Description
+		if desc == "" {
+			desc = e.Summary
+		}
+		alarm := goical.NewComponent(goical.CompAlarm)
+		alarm.Props.SetText(goical.PropAction, "DISPLAY")
+		alarm.Props.SetText(goical.PropDescription, desc)
+		trig := goical.NewProp(goical.PropTrigger)
+		trig.SetValueType(goical.ValueDuration)
+		trig.Value = a.Trigger
+		alarm.Props.Set(trig)
+		kept = append(kept, alarm)
+	}
+	target.Children = kept
+}
+
+// isManagedAlarm mirrors ManagedAlarms for a raw VALARM component.
+func isManagedAlarm(c *goical.Component) bool {
+	act := ""
+	if p := c.Props.Get(goical.PropAction); p != nil {
+		act = strings.ToUpper(strings.TrimSpace(p.Value))
+	}
+	if act != "" && act != "DISPLAY" {
+		return false
+	}
+	trig := ""
+	if p := c.Props.Get(goical.PropTrigger); p != nil {
+		trig = p.Value
+	}
+	_, ok := SplitTrigger(trig)
+	return ok
 }
 
 // setOrDel writes a TEXT property when val is non-empty, or removes it when
