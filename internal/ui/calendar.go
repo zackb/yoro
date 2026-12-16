@@ -1242,7 +1242,7 @@ func (p *calendarPane) detailBody(w int) string {
 	if ev.Recurring() {
 		b.WriteString(p.theme.Label.Render(IconRepeat+" "+Truncate(rruleSummary(ev.RRule), w-2)) + "\n")
 	}
-	if trig := ical.NotifyTrigger(ev.Alarms); trig != "" {
+	for _, trig := range ical.NotifyTriggers(ev.Alarms) {
 		b.WriteString(p.theme.Label.Render(IconNotify+" "+Truncate(displayNotify(trig), w-2)) + "\n")
 	}
 	if len(ev.Attendees) > 0 {

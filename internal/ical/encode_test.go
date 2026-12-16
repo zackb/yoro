@@ -330,6 +330,22 @@ END:VCALENDAR
 		}
 	}
 
+	// Several edited reminders sync one VALARM each: the first updates in
+	// place (siblings kept), the surplus appends fresh — never merged into one.
+	multi := base
+	multi.Alarms = []model.Alarm{{Trigger: "-P1D"}, {Trigger: "-PT10M"}}
+	cal, err = UpdateEvent([]byte(raw), multi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = Marshal(cal)
+	out = string(data)
+	for _, want := range []string{"TRIGGER:-P1D", "TRIGGER:-PT10M", "DESCRIPTION:ping", "DURATION:PT5M", "REPEAT:3", "X-CUSTOM:keepme", "TRIGGER:20260616T090000Z", "ACTION:EMAIL"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("multi save lost %q:\n%s", want, out)
+		}
+	}
+
 	// An untouched Notify (same trigger back) round-trips the whole VALARM,
 	// ACKNOWLEDGED included.
 	untouched := base

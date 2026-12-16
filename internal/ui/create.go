@@ -719,26 +719,32 @@ func (f *createForm) recurrence(allDay bool) string {
 	return rule
 }
 
-// notifyPrefill renders the event's reminder for the Notify field: a relative
-// trigger as "10m", anything else verbatim (kept as-is when untouched).
+// notifyPrefill renders the event's reminders for the Notify field as a
+// comma-separated list ("1d, 10m"): each relative trigger humanized, anything
+// else verbatim (kept as-is when untouched).
 func notifyPrefill(e model.Event) string {
-	trig := ical.NotifyTrigger(e.Alarms)
-	if trig == "" {
+	trigs := ical.NotifyTriggers(e.Alarms)
+	if len(trigs) == 0 {
 		return ""
 	}
-	if d, ok := ical.SplitTrigger(trig); ok {
-		if d < 0 {
-			d = -d
+	parts := make([]string, 0, len(trigs))
+	for _, trig := range trigs {
+		if d, ok := ical.SplitTrigger(trig); ok {
+			if d < 0 {
+				d = -d
+			}
+			parts = append(parts, ical.HumanizeDuration(d))
+			continue
 		}
-		return ical.HumanizeDuration(d)
+		parts = append(parts, trig)
 	}
-	return trig
+	return strings.Join(parts, ", ")
 }
 
 // notifyAlarms resolves the Notify field to the VALARM set the form owns. An
 // untouched field keeps the original managed alarms verbatim (preserving odd
-// triggers and descriptions); a cleared field removes them; otherwise the
-// input parses to a single new DISPLAY alarm before the event.
+// triggers and descriptions); a cleared field removes them; otherwise each
+// comma-separated token parses to its own new DISPLAY alarm before the event.
 func (f *createForm) notifyAlarms() ([]model.Alarm, error) {
 	input := f.get("notify")
 	if f.editing && input == notifyPrefill(f.origEvent) {
@@ -747,11 +753,15 @@ func (f *createForm) notifyAlarms() ([]model.Alarm, error) {
 	if input == "" {
 		return nil, nil
 	}
-	trig, err := ical.ParseNotify(input)
+	trigs, err := ical.ParseNotifyList(input)
 	if err != nil {
 		return nil, err
 	}
-	return []model.Alarm{{Trigger: trig}}, nil
+	alarms := make([]model.Alarm, 0, len(trigs))
+	for _, trig := range trigs {
+		alarms = append(alarms, model.Alarm{Trigger: trig})
+	}
+	return alarms, nil
 }
 
 // buildContact parses the contact fields into a new Contact. FN is derived from

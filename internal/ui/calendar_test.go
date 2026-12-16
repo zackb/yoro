@@ -134,6 +134,20 @@ func TestDetailBodyShowsNotify(t *testing.T) {
 	if body := p.detailBody(width); !strings.Contains(body, "10m before") {
 		t.Errorf("detail missing notify line:\n%s", body)
 	}
+	// Several managed alarms render one bell line each; unmanaged ones stay hidden.
+	multi := occ
+	multi.Event = &model.Event{Alarms: []model.Alarm{
+		{Action: "DISPLAY", Trigger: "-P1D"},
+		{Action: "DISPLAY", Trigger: "-PT10M"},
+		{Action: "EMAIL", Trigger: "-PT1D"},
+	}}
+	p.rows[0].occ = multi
+	body := p.detailBody(width)
+	for _, want := range []string{"1d before", "10m before"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("detail missing %q:\n%s", want, body)
+		}
+	}
 	for trig, want := range map[string]string{
 		"-PT10M": "10m before", "-P1W": "1w before", "PT0S": "at start",
 		"PT5M": "5m after", "20260101T090000Z": "20260101T090000Z",

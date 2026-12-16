@@ -222,11 +222,45 @@ func ManagedAlarms(alarms []model.Alarm) []model.Alarm {
 	return out
 }
 
+// ParseNotifyList parses a comma-separated Notify field value like "1d, 10m"
+// into one canonical negative TRIGGER duration per token. A blank value yields
+// no triggers; an empty token ("1d,,10m") or an unparseable one fails the
+// whole field so a typo can't silently drop a reminder.
+func ParseNotifyList(input string) ([]string, error) {
+	if strings.TrimSpace(input) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(input, ",")
+	out := make([]string, 0, len(parts))
+	for i, p := range parts {
+		trig, err := ParseNotify(p)
+		if err != nil {
+			return nil, fmt.Errorf("notify entry %d: %w", i+1, err)
+		}
+		out = append(out, trig)
+	}
+	return out, nil
+}
+
 // NotifyTrigger returns the first managed VALARM trigger, or "" when the event
 // carries no Notify-style reminder.
 func NotifyTrigger(alarms []model.Alarm) string {
-	if m := ManagedAlarms(alarms); len(m) > 0 {
-		return m[0].Trigger
+	if m := NotifyTriggers(alarms); len(m) > 0 {
+		return m[0]
 	}
 	return ""
+}
+
+// NotifyTriggers returns every managed VALARM trigger in order, or nil when the
+// event carries no Notify-style reminder.
+func NotifyTriggers(alarms []model.Alarm) []string {
+	m := ManagedAlarms(alarms)
+	if len(m) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(m))
+	for _, a := range m {
+		out = append(out, a.Trigger)
+	}
+	return out
 }

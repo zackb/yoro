@@ -89,6 +89,53 @@ func TestHumanizeDuration(t *testing.T) {
 	}
 }
 
+func TestParseNotifyList(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"10m", []string{"-PT10M"}},
+		{"1d, 10m", []string{"-P1D", "-PT10M"}},
+		{"1D,10M", []string{"-P1D", "-PT10M"}},
+		{" 1h30m , 2d ", []string{"-PT1H30M", "-P2D"}},
+		{"", nil},
+		{"   ", nil},
+	}
+	for _, c := range cases {
+		got, err := ParseNotifyList(c.in)
+		if err != nil || len(got) != len(c.want) {
+			t.Errorf("ParseNotifyList(%q) = %q, %v; want %q", c.in, got, err, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("ParseNotifyList(%q)[%d] = %q, want %q", c.in, i, got[i], c.want[i])
+			}
+		}
+	}
+	for _, in := range []string{"soon", "1d, soon", "1d,,10m", "1d,", ",10m"} {
+		if got, err := ParseNotifyList(in); err == nil {
+			t.Errorf("ParseNotifyList(%q) = %q, want error", in, got)
+		}
+	}
+}
+
+func TestNotifyTriggersKeepsAllManaged(t *testing.T) {
+	alarms := []model.Alarm{
+		{Action: "EMAIL", Trigger: "-PT1D"},              // unmanaged action
+		{Action: "DISPLAY", Trigger: "20260101T090000Z"}, // absolute trigger
+		{Action: "DISPLAY", Trigger: "-P1D"},             // managed
+		{Action: "DISPLAY", Trigger: "-PT10M"},           // managed, later
+	}
+	got := NotifyTriggers(alarms)
+	if len(got) != 2 || got[0] != "-P1D" || got[1] != "-PT10M" {
+		t.Errorf("NotifyTriggers = %q, want [-P1D -PT10M]", got)
+	}
+	if got := NotifyTriggers(nil); len(got) != 0 {
+		t.Errorf("NotifyTriggers(nil) = %q, want empty", got)
+	}
+}
+
 func TestNotifyTriggerPicksManaged(t *testing.T) {
 	alarms := []model.Alarm{
 		{Action: "EMAIL", Trigger: "-PT1D"},              // unmanaged action
