@@ -31,6 +31,7 @@ func currentIcons() map[string]string {
 		"IconCloud":    IconCloud,
 		"IconDisk":     IconDisk,
 		"IconWarn":     IconWarn,
+		"IconNotify":   IconNotify,
 	}
 }
 

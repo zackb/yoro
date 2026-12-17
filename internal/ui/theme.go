@@ -33,6 +33,7 @@ const (
 	nerdCloud    = "\U000F0163" // nf-md-cloud_outline — a remote (DAV) source
 	nerdDisk     = "\U000F024B" // nf-md-folder — a local (vdir) source
 	nerdWarn     = "⚠"          // U+26A0 — wide on some terminals, hence switchable
+	nerdNotify   = "\U000F009C" // nf-md-bell_outline — a VALARM reminder
 )
 
 // Icons is the active icon set. Variables (not constants) so the UI can switch
@@ -63,6 +64,7 @@ var (
 	IconCloud    = nerdCloud
 	IconDisk     = nerdDisk
 	IconWarn     = nerdWarn
+	IconNotify   = nerdNotify
 )
 
 // UsePlainIcons switches the icon set to ASCII fallbacks for terminals without
@@ -92,6 +94,7 @@ func UsePlainIcons() {
 	IconCloud = "R"
 	IconDisk = "D"
 	IconWarn = "!"
+	IconNotify = "n"
 }
 
 // UseNerdIcons restores the default Nerd Fonts icon set.
@@ -119,6 +122,7 @@ func UseNerdIcons() {
 	IconCloud = nerdCloud
 	IconDisk = nerdDisk
 	IconWarn = nerdWarn
+	IconNotify = nerdNotify
 }
 
 // sourceGlyph returns the provenance glyph for a source type.

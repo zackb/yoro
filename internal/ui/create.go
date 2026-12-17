@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/zackb/yoro/internal/ical"
 	"github.com/zackb/yoro/internal/model"
 )
 
@@ -173,6 +174,7 @@ func eventFields(e model.Event) []formField {
 		choiceRow("repeat", "Repeat", freqOptions, indexOf(freqOptions, freq)),
 		field("interval", "Every", interval),
 		field("until", "Until", until),
+		field("notify", "Notify", notifyPrefill(e)),
 		descRow(e.Description),
 	}
 }
@@ -690,6 +692,11 @@ func (f *createForm) buildEvent() (model.Event, error) {
 	ev.Location = f.get("location")
 	ev.Description = f.get("description")
 	ev.URL = f.get("url")
+	alarms, err := f.notifyAlarms()
+	if err != nil {
+		return model.Event{}, err
+	}
+	ev.Alarms = alarms
 	ev.RRule = f.recurrence(ev.AllDay)
 	if f.editing {
 		ev.UID, ev.Path, ev.ETag, ev.Raw = f.origEvent.UID, f.origEvent.Path, f.origEvent.ETag, f.origEvent.Raw
@@ -710,6 +717,51 @@ func (f *createForm) recurrence(allDay bool) string {
 		}
 	}
 	return rule
+}
+
+// notifyPrefill renders the event's reminders for the Notify field as a
+// comma-separated list ("1d, 10m"): each relative trigger humanized, anything
+// else verbatim (kept as-is when untouched).
+func notifyPrefill(e model.Event) string {
+	trigs := ical.NotifyTriggers(e.Alarms)
+	if len(trigs) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(trigs))
+	for _, trig := range trigs {
+		if d, ok := ical.SplitTrigger(trig); ok {
+			if d < 0 {
+				d = -d
+			}
+			parts = append(parts, ical.HumanizeDuration(d))
+			continue
+		}
+		parts = append(parts, trig)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// notifyAlarms resolves the Notify field to the VALARM set the form owns. An
+// untouched field keeps the original managed alarms verbatim (preserving odd
+// triggers and descriptions); a cleared field removes them; otherwise each
+// comma-separated token parses to its own new DISPLAY alarm before the event.
+func (f *createForm) notifyAlarms() ([]model.Alarm, error) {
+	input := f.get("notify")
+	if f.editing && input == notifyPrefill(f.origEvent) {
+		return ical.ManagedAlarms(f.origEvent.Alarms), nil
+	}
+	if input == "" {
+		return nil, nil
+	}
+	trigs, err := ical.ParseNotifyList(input)
+	if err != nil {
+		return nil, err
+	}
+	alarms := make([]model.Alarm, 0, len(trigs))
+	for _, trig := range trigs {
+		alarms = append(alarms, model.Alarm{Trigger: trig})
+	}
+	return alarms, nil
 }
 
 // buildContact parses the contact fields into a new Contact. FN is derived from
@@ -974,7 +1026,7 @@ func (f *createForm) view(width, height int) string {
 		b.WriteString(f.theme.ItemDim.Render("  ↓ more") + "\n")
 	}
 	if f.domain == ModeCalendar {
-		b.WriteString("\n" + f.theme.ItemDim.Render("blank time = all-day") + "\n")
+		b.WriteString("\n" + f.theme.ItemDim.Render("blank time = all-day · notify e.g. 10m") + "\n")
 	}
 	if f.err != "" {
 		b.WriteString("\n" + errStyle.Render(f.err) + "\n")

@@ -101,7 +101,8 @@ func parseEvent(c *goical.Component, collectionID string) (model.Event, bool) {
 	for _, child := range c.Children {
 		if child.Name == goical.CompAlarm {
 			ev.Alarms = append(ev.Alarms, model.Alarm{
-				Trigger:     text(child, "TRIGGER"),
+				Action:      text(child, goical.PropAction),
+				Trigger:     text(child, goical.PropTrigger),
 				Description: textValue(child, goical.PropDescription),
 			})
 		}

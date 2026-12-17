@@ -123,6 +123,125 @@ func TestEventFormBuildsNewFields(t *testing.T) {
 	}
 }
 
+// TestNotifyFieldAboveDescription pins the Notify field just above Description.
+func TestNotifyFieldAboveDescription(t *testing.T) {
+	f := newEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", time.Time{})
+	ni, di := -1, -1
+	for i := range f.fields {
+		switch f.fields[i].key {
+		case "notify":
+			ni = i
+		case "description":
+			di = i
+		}
+	}
+	if ni < 0 || di < 0 || di != ni+1 {
+		t.Fatalf("notify at %d, description at %d; want adjacent with notify first", ni, di)
+	}
+	if f.fields[ni].label != "Notify" {
+		t.Errorf("label = %q, want Notify", f.fields[ni].label)
+	}
+}
+
+// TestEventFormNotifyCapture confirms the Notify field parses to a VALARM trigger.
+func TestEventFormNotifyCapture(t *testing.T) {
+	f := newEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", time.Time{})
+	setText(f, "summary", "Standup")
+	setText(f, "notify", "1h30m")
+	ev, err := f.buildEvent()
+	if err != nil {
+		t.Fatalf("buildEvent: %v", err)
+	}
+	if len(ev.Alarms) != 1 || ev.Alarms[0].Trigger != "-PT1H30M" {
+		t.Errorf("alarms: %+v", ev.Alarms)
+	}
+}
+
+// TestEventFormNotifyValidation rejects unparseable Notify input.
+func TestEventFormNotifyValidation(t *testing.T) {
+	f := newEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", time.Time{})
+	setText(f, "summary", "Standup")
+	setText(f, "notify", "soon")
+	if _, err := f.buildEvent(); err == nil || !strings.Contains(err.Error(), "notify") {
+		t.Errorf("expected a notify error, got %v", err)
+	}
+}
+
+// TestEventFormNotifyPreserve confirms an untouched Notify field keeps the
+// original managed alarms verbatim, while clearing it removes them. Absolute
+// alarms are never claimed by the form (UpdateEvent preserves them from raw).
+func TestEventFormNotifyPreserve(t *testing.T) {
+	start := time.Now()
+	orig := model.Event{Summary: "S", Start: start, End: start.Add(time.Hour), Alarms: []model.Alarm{
+		{Action: "DISPLAY", Trigger: "-PT2H", Description: "ping"},
+		{Action: "DISPLAY", Trigger: "20260616T090000Z"},
+	}}
+
+	untouched := newEditEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", orig)
+	ev, err := untouched.buildEvent()
+	if err != nil {
+		t.Fatalf("buildEvent: %v", err)
+	}
+	if len(ev.Alarms) != 1 || ev.Alarms[0] != orig.Alarms[0] {
+		t.Errorf("untouched alarms not verbatim: %+v", ev.Alarms)
+	}
+
+	cleared := newEditEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", orig)
+	setText(cleared, "notify", "")
+	ev, err = cleared.buildEvent()
+	if err != nil {
+		t.Fatalf("buildEvent: %v", err)
+	}
+	if len(ev.Alarms) != 0 {
+		t.Errorf("cleared notify should drop managed alarms: %+v", ev.Alarms)
+	}
+}
+
+// TestEventFormNotifyMultiple confirms the Notify field holds several reminders
+// as a comma-separated list: prefill joins them, capture parses each to its own
+// VALARM, an untouched field keeps them verbatim, and one bad token fails.
+func TestEventFormNotifyMultiple(t *testing.T) {
+	start := time.Now()
+	orig := model.Event{Summary: "S", Start: start, End: start.Add(time.Hour), Alarms: []model.Alarm{
+		{Action: "DISPLAY", Trigger: "-P1D", Description: "early"},
+		{Action: "DISPLAY", Trigger: "-PT10M", Description: "late"},
+		{Action: "EMAIL", Trigger: "-PT1D"},
+	}}
+
+	if got := notifyPrefill(orig); got != "1d, 10m" {
+		t.Errorf("multi prefill = %q, want %q", got, "1d, 10m")
+	}
+
+	// Untouched: both managed alarms survive verbatim; the EMAIL one is not claimed.
+	untouched := newEditEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", orig)
+	ev, err := untouched.buildEvent()
+	if err != nil {
+		t.Fatalf("buildEvent: %v", err)
+	}
+	if len(ev.Alarms) != 2 || ev.Alarms[0] != orig.Alarms[0] || ev.Alarms[1] != orig.Alarms[1] {
+		t.Fatalf("untouched multi alarms not verbatim: %+v", ev.Alarms)
+	}
+
+	// Edited: each token becomes its own alarm; no merging into one.
+	edited := newEditEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", orig)
+	setText(edited, "notify", "2d, 1h30m")
+	ev, err = edited.buildEvent()
+	if err != nil {
+		t.Fatalf("buildEvent: %v", err)
+	}
+	if len(ev.Alarms) != 2 || ev.Alarms[0].Trigger != "-P2D" || ev.Alarms[1].Trigger != "-PT1H30M" {
+		t.Errorf("multi capture: %+v", ev.Alarms)
+	}
+
+	// One bad token fails the whole field.
+	bad := newEventForm(DefaultTheme(), model.Collection{Name: "C"}, "", time.Time{})
+	setText(bad, "summary", "Standup")
+	setText(bad, "notify", "1d, soon")
+	if _, err := bad.buildEvent(); err == nil || !strings.Contains(err.Error(), "notify") {
+		t.Errorf("expected a notify error, got %v", err)
+	}
+}
+
 // TestComposeRRule covers frequency, interval and until serialization for both
 // timed and all-day events.
 func TestComposeRRule(t *testing.T) {

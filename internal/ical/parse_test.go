@@ -69,7 +69,7 @@ func TestParseTimezoneEvent(t *testing.T) {
 	if len(e.Attendees) != 1 || e.Attendees[0].Email != "zack@example.com" {
 		t.Errorf("attendee: %+v", e.Attendees)
 	}
-	if len(e.Alarms) != 1 || e.Alarms[0].Trigger != "-PT2H" {
+	if len(e.Alarms) != 1 || e.Alarms[0].Trigger != "-PT2H" || e.Alarms[0].Action != "DISPLAY" {
 		t.Errorf("alarm: %+v", e.Alarms)
 	}
 	if len(e.Raw) == 0 {

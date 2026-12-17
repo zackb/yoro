@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/reflow/wordwrap"
 
+	"github.com/zackb/yoro/internal/ical"
 	"github.com/zackb/yoro/internal/model"
 	"github.com/zackb/yoro/internal/store"
 )
@@ -1241,6 +1242,9 @@ func (p *calendarPane) detailBody(w int) string {
 	if ev.Recurring() {
 		b.WriteString(p.theme.Label.Render(IconRepeat+" "+Truncate(rruleSummary(ev.RRule), w-2)) + "\n")
 	}
+	for _, trig := range ical.NotifyTriggers(ev.Alarms) {
+		b.WriteString(p.theme.Label.Render(IconNotify+" "+Truncate(displayNotify(trig), w-2)) + "\n")
+	}
 	if len(ev.Attendees) > 0 {
 		b.WriteString(p.theme.Label.Render(fmt.Sprintf("%s %d attendee(s)", IconPerson, len(ev.Attendees))) + "\n")
 	}
@@ -1273,6 +1277,23 @@ func colorGlyph(c model.Color, glyph string) string {
 		return lipgloss.NewStyle().Foreground(lipgloss.Color("#565f89")).Render(glyph)
 	}
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(c.Hex())).Render(glyph)
+}
+
+// displayNotify renders a VALARM trigger for the detail pane: relative
+// durations as "10m before", absolute/odd values verbatim.
+func displayNotify(trigger string) string {
+	d, ok := ical.SplitTrigger(trigger)
+	if !ok {
+		return trigger
+	}
+	switch {
+	case d < 0:
+		return ical.HumanizeDuration(-d) + " before"
+	case d > 0:
+		return ical.HumanizeDuration(d) + " after"
+	default:
+		return "at start"
+	}
 }
 
 // rruleSummary gives a short human description of a recurrence rule.

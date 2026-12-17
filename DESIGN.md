@@ -136,14 +136,16 @@ When editing a value (an email, a NOTE/DESCRIPTION):
 ### Create/edit form coverage
 
 The form now covers every field the model carries: events expose Summary, Date,
-Time, Duration, Location, Description, and URL; contacts expose the structured
+Time, Duration, Location, URL, a Repeat picker, a Notify reminder (VALARM), and
+Description; contacts expose the structured
 Name, multiple Emails/Phones/Addresses with TYPE labels, Org, Title, Role, URL,
 Birthday, Anniversary, and Note. Multi-value rows are added/removed with
 `ctrl+n`/`ctrl+d` and TYPE labels cycled with `ctrl+t`; the form shows its own
 key hints (see `internal/ui/create.go`). Events also expose a structured Repeat/
 Interval/Until recurrence picker that composes the `RRULE` (whole-series). Still
-unmodeled in the form: event attendees and alarms (and recurrence beyond the
-picker's vocabulary) — these round-trip losslessly via the mutate-`Raw`
+unmodeled in the form: event attendees (and recurrence beyond the
+picker's vocabulary, plus absolute/non-DISPLAY alarms) — these round-trip
+losslessly via the mutate-`Raw`
 persistence path, so editing an event that has them does not drop them.
 
 ### Note: local collection IDs are namespaced by domain
