@@ -135,11 +135,28 @@ func (a App) paneFor(m Mode) pane {
 func (a *App) setAsyncResult(domain Mode, err error, failMsg, okMsg string) {
 	p := a.paneFor(domain)
 	if err != nil {
-		p.setStatus(failMsg + ": " + err.Error())
+		p.setStatus(failMsg + ": " + a.trim_errmsg(err, failMsg))
 		return
 	}
 	p.refresh()
 	p.setStatus(okMsg)
+}
+
+// trim_errmsg reduces an async failure to a single status-bar line: only the
+// first line of err survives (DAV errors carry multi-line XML bodies that
+// would wrap and scroll the whole screen up), cropped so it — preceded on the
+// bar by the mode chips and "<failMsg>: " — fits the current window width.
+// Before the first WindowSizeMsg (width 0) the first line is kept whole
+// rather than cropped away.
+func (a App) trim_errmsg(err error, failMsg string) string {
+	line, _, _ := strings.Cut(err.Error(), "\n")
+	line = strings.TrimSpace(line)
+	if a.width <= 0 {
+		return line
+	}
+	calChip, conChip := a.modeChips()
+	prefixW := lipgloss.Width(calChip + " " + conChip + "  " + failMsg + ": ")
+	return Truncate(line, a.width-prefixW)
 }
 
 // noun names the item kind a domain operates on, for status messages.
@@ -522,16 +539,16 @@ func (a App) View() string {
 	return body + "\n" + a.statusBar()
 }
 
-func (a App) statusBar() string {
-	calChip := " 1 calendar "
-	conChip := " 2 contacts "
+// modeChips renders the calendar/contacts mode chips of the status bar.
+func (a App) modeChips() (calChip, conChip string) {
 	if a.mode == ModeCalendar {
-		calChip = a.theme.StatusMode.Render(IconCalendar + " calendar")
-		conChip = a.theme.StatusBar.Render("  contacts")
-	} else {
-		calChip = a.theme.StatusBar.Render("  calendar")
-		conChip = a.theme.StatusMode.Render(IconContacts + " contacts")
+		return a.theme.StatusMode.Render(IconCalendar + " calendar"), a.theme.StatusBar.Render("  contacts")
 	}
+	return a.theme.StatusBar.Render("  calendar"), a.theme.StatusMode.Render(IconContacts + " contacts")
+}
+
+func (a App) statusBar() string {
+	calChip, conChip := a.modeChips()
 
 	status := a.paneStatus()
 	if a.busy {
